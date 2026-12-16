@@ -251,6 +251,44 @@ export const hidChangedEventSchema = z
 
 export type HidChangedEvent = z.infer<typeof hidChangedEventSchema>
 
+/* ---------------- S5：型号身份与能力注册契约 ---------------- */
+
+export const identityConfidenceSchema = z.enum(['low', 'medium', 'high', 'verified'])
+
+export const identityCandidateSchema = z
+  .object({
+    modelId: z.string(),
+    brand: z.string(),
+    displayName: z.string(),
+    kind: z.enum(['mouse', 'keyboard', 'other']),
+    confidence: identityConfidenceSchema,
+    evidence: z.array(z.string()),
+    note: z.string().optional(),
+  })
+  .strict()
+
+export type IdentityCandidate = z.infer<typeof identityCandidateSchema>
+
+export const identityResultSchema = z
+  .object({
+    deviceKey: z.string(),
+    status: z.enum(['unknown', 'identified', 'ambiguous', 'confirmed']),
+    modelId: z.string().optional(),
+    candidateCount: z.number().int().min(0),
+    candidates: z.array(identityCandidateSchema),
+    readOnly: z.literal(true),
+    note: z.string(),
+  })
+  .strict()
+
+export type IdentityResult = z.infer<typeof identityResultSchema>
+
+export const identitySelectInputSchema = z
+  .object({ deviceKey: z.string().min(1), modelId: z.string().min(1) })
+  .strict()
+
+export type IdentitySelectInput = z.infer<typeof identitySelectInputSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -268,6 +306,8 @@ export const IpcChannel = {
   hidDiscovery: 'hid:discovery',
   hidRefresh: 'hid:refresh',
   hidChangedEvent: 'events:hid-changed',
+  identityMap: 'identity:map',
+  identitySelect: 'identity:select',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

@@ -9,11 +9,14 @@ import { MockTransport } from './mock/transport'
 import { HidWatcher } from './hid/watch'
 import { enumerateHidRecords } from './hid/records'
 import { InterfaceLockManager } from './device/locks'
+import { IdentitySelectionStore } from './identity/selection-store'
+import { IdentityService } from './identity/service'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
 const isCaptureMode = process.argv.includes('--capture')
 const isDiscoverMode = process.argv.includes('--hid-discover')
+const isIdentityMode = process.argv.includes('--identity-map')
 let activeHid: HidWatcher | null = null
 
 function readArg(name: string): string | undefined {
@@ -31,7 +34,7 @@ const CAPTURE_SIZES = [
 const CAPTURE_THEMES = ['light', 'dark'] as const
 
 /** 组装运行时：S3 Mock 能力服务 + S4 真实 HID 只读监视（含设备锁登记）。 */
-function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: InterfaceLockManager } {
+function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: InterfaceLockManager; identity: IdentityService } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
   )
@@ -39,7 +42,8 @@ function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: 
   const locks = new InterfaceLockManager()
   const service = new CapabilityService(registry, transport, broadcastDeviceEvent)
   const hid = new HidWatcher(() => enumerateHidRecords(), broadcastHidChanged, 4000, () => locks.states())
-  return { service, hid, locks }
+  const identity = new IdentityService(hid, new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json')))
+  return { service, hid, locks, identity }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -85,6 +89,15 @@ async function runSmokeMode(): Promise<void> {
   process.stdout.write(
     `SMOKE_OK=${JSON.stringify({ url: window.webContents.getURL(), crashed: window.webContents.isCrashed() })}\n`,
   )
+  app.quit()
+}
+
+async function runIdentityMode(): Promise<void> {
+  const hid = new HidWatcher(() => enumerateHidRecords(), () => undefined)
+  const selections = new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json'))
+  const service = new IdentityService(hid, selections)
+  const results = await service.map()
+  process.stdout.write(`IDENTITY_MAP=${JSON.stringify(results, null, 2)}\n`)
   app.quit()
 }
 
@@ -152,6 +165,10 @@ void app.whenReady().then(async () => {
   }
   if (isDiscoverMode) {
     await runDiscoverMode()
+    return
+  }
+  if (isIdentityMode) {
+    await runIdentityMode()
     return
   }
   if (isCaptureMode) {

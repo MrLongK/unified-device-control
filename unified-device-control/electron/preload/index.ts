@@ -15,6 +15,7 @@ import type {
   HidChangedEvent,
   HidDiagnosticsSnapshot,
   HidDiscoverySnapshot,
+  IdentityResult,
   MockScenario,
   ReadCapabilityInput,
   WriteAndVerifyResult,
@@ -29,6 +30,9 @@ const deviceAPI = {
   getHidDiagnostics: (): Promise<HidDiagnosticsSnapshot> =>
     ipcRenderer.invoke(IpcChannel.hidSnapshot) as Promise<HidDiagnosticsSnapshot>,
   listDevices: (): Promise<DeviceSummary[]> => ipcRenderer.invoke(IpcChannel.devicesList) as Promise<DeviceSummary[]>,
+  getIdentityMap: (): Promise<IdentityResult[]> => ipcRenderer.invoke(IpcChannel.identityMap) as Promise<IdentityResult[]>,
+  selectIdentity: (deviceKey: string, modelId: string): Promise<IdentityResult> =>
+    ipcRenderer.invoke(IpcChannel.identitySelect, { deviceKey, modelId }) as Promise<IdentityResult>,
   getHidDiscovery: (): Promise<HidDiscoverySnapshot> =>
     ipcRenderer.invoke(IpcChannel.hidDiscovery) as Promise<HidDiscoverySnapshot>,
   refreshHidDiscovery: (): Promise<HidDiscoverySnapshot> =>

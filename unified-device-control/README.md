@@ -77,3 +77,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S2 高保真 Mock UI | 完成（26 张验收截图） |
 | S3 Mock 服务与 IPC | 完成（typed preload + Zod IPC + MockTransport/Adapter + 写入事务 + 设备事件） |
 | S4 真实 HID 只读发现 | 完成（23 接口 → 6 设备，4s 轮询差集） |
+| S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |

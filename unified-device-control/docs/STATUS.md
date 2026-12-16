@@ -72,3 +72,12 @@
 | 门禁 | typecheck/lint/build 通过；`pnpm test` 30/30；`pnpm smoke` SMOKE_OK |
 | 限制 | Windows 设备通知未接入（无原生模块），插拔为 4s 轮询差集；未验证任何真实设备能力 |
 | 下一阶段 | S5 型号身份与能力注册（需负责人确认样机型号/固件） |
+## S5 结果（2026-12-16）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | 型号规则（3 条，含证据/置信度）、身份解析（unknown/identified/ambiguous/confirmed）、用户选择持久化、设备库身份区块与候选 Dialog、`--identity-map` CLI |
+| 实测 | 6 台真实设备：3 identified（RS7 medium / 8K Dongle low / Horizon low）、3 unknown；全部 readOnly |
+| 门禁 | typecheck/lint/build 通过；`pnpm test` 38/38 |
+| 限制 | 规则证据仅自报描述、无握手；真实型号能力登记为空；未打开任何接口 |
+| 下一阶段 | S6 需负责人指定样机 + 协议证据 + 可恢复写入方案，缺一即保持只读 |

@@ -3,6 +3,7 @@ import {
   appInfoSchema,
   deviceChangedEventSchema,
   getDeviceInputSchema,
+  identitySelectInputSchema,
   IpcChannel,
   mockScenarioSchema,
   readCapabilityInputSchema,
@@ -13,11 +14,13 @@ import {
 import type { DeviceChangedEvent, HidChangedEvent } from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
 import type { HidWatcher } from './hid/watch'
+import type { IdentityService } from './identity/service'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 
 export interface IpcDependencies {
   service: CapabilityService
   hid: HidWatcher
+  identity: IdentityService
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -102,4 +105,13 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
   ipcMain.handle(IpcChannel.hidDiscovery, async () => dependencies.hid.scanNow())
 
   ipcMain.handle(IpcChannel.hidRefresh, async () => dependencies.hid.scanNow())
+
+  ipcMain.handle(IpcChannel.identityMap, async () => dependencies.identity.map())
+
+  ipcMain.handle(IpcChannel.identitySelect, (_event, raw: unknown) => {
+    const input = identitySelectInputSchema.parse(raw)
+    const result = dependencies.identity.select(input)
+    if (!result) throw new Error('设备不存在或已移除')
+    return result
+  })
 }

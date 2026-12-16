@@ -19,6 +19,7 @@
     "hid:enum-node": "node scripts/enum-hid-node.mjs",
     "hid:enum-electron": "electron . --hid-enumerate",
     "hid:discover": "electron . --hid-discover",
+    "identity:map": "electron . --identity-map",
     "smoke": "electron . --smoke",
     "capture": "electron . --capture"
   },

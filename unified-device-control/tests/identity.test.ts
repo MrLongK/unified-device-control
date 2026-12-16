@@ -39,12 +39,14 @@ describe('S5 型号解析（只读，不自动选候选）', () => {
     expect(result.modelId).toBe('atk.aero-rs7-rgb')
     expect(result.candidates[0]?.confidence).toBe('medium')
     expect(result.readOnly).toBe(true)
+    expect(result.writeAllowed).toBe(false)
   })
 
   it('同 VID 不同 PID 不会互相误判', () => {
     const dongle = device({ vendorId: 0x373b, productId: 0x101b, product: 'ATK Mouse 8K Dongle', interfaceCount: 10, deviceKey: 'hid:373b:101b:atk-mouse-8k-dongle' })
     const result = resolveDevice(dongle, MODEL_RULES, {})
-    expect(result.modelId).toBe('atk.mouse-8k-receiver')
+    expect(result.modelId).toBe('atk.mouse-liekong-z1')
+    expect(result.writeAllowed).toBe(false)
     expect(result.candidates).toHaveLength(1)
   })
 

@@ -169,6 +169,9 @@ export function LibraryPage(): React.JSX.Element {
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
+                      {!item.writeAllowed && item.status !== 'unknown' && (
+                        <Badge tone="outline">写入门禁</Badge>
+                      )}
                       <Badge tone={meta.tone}>{meta.label}</Badge>
                       {item.status === 'ambiguous' && (
                         <Button size="sm" variant="secondary" onClick={() => setPicking(item)}>选择型号</Button>

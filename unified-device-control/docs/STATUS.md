@@ -81,3 +81,12 @@
 | 门禁 | typecheck/lint/build 通过；`pnpm test` 38/38 |
 | 限制 | 规则证据仅自报描述、无握手；真实型号能力登记为空；未打开任何接口 |
 | 下一阶段 | S6 需负责人指定样机 + 协议证据 + 可恢复写入方案，缺一即保持只读 |
+## S5 更新 · 样机确认与写入证据门禁（2026-12-16）
+
+| 项 | 结果 |
+| --- | --- |
+| 鼠标样机 | 用户确认为 **ATK 烈空 Z1**（经 8K 无线接收器），身份规则已更新并标注 `confidence=low` |
+| 键盘样机 | ATK RS7 RGB 仍待确认 |
+| 证据门禁 | 新增 `identity/evidence.ts`；真实型号 `status='missing'` → 身份结果 `writeAllowed=false` |
+| 实测 | `pnpm identity:map`：烈空 Z1 识别成功且 `writeAllowed=false`；其余 unknown/identified 同为只读 |
+| S6 状态 | **阻塞**：缺固件/连接方式/协议文档或可审计抓包；在拿到前不进入真实读写 |

@@ -277,6 +277,7 @@ export const identityResultSchema = z
     candidateCount: z.number().int().min(0),
     candidates: z.array(identityCandidateSchema),
     readOnly: z.literal(true),
+    writeAllowed: z.boolean(),
     note: z.string(),
   })
   .strict()

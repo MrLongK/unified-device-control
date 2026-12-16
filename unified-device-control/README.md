@@ -78,3 +78,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S3 Mock 服务与 IPC | 完成（typed preload + Zod IPC + MockTransport/Adapter + 写入事务 + 设备事件） |
 | S4 真实 HID 只读发现 | 完成（23 接口 → 6 设备，4s 轮询差集） |
 | S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |
+| S6 第一款真实设备读写 | **阻塞**：鼠标样机已确认 ATK 烈空 Z1；缺协议证据/固件/连接方式 |

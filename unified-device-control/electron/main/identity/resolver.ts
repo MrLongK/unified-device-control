@@ -1,5 +1,6 @@
 import type { HidDeviceSummary, IdentityCandidate, IdentityResult } from '../../shared/contracts'
 import { matchesRule, toCandidate, type ModelRule } from './rules'
+import { isWriteAllowed } from './evidence'
 
 /**
  * 型号解析：VID/PID 仅作候选筛选；命中 0 条 = 未识别只读，命中 1 条 = 已识别（保留置信度），
@@ -22,6 +23,7 @@ export function resolveDevice(
       candidateCount: matched.length,
       candidates: matched.map(toCandidate),
       readOnly: true,
+      writeAllowed: isWriteAllowed(selectedRule.modelId),
       note: '由用户确认的型号；仍需协议证据才能进入读写',
     }
   }
@@ -35,6 +37,7 @@ export function resolveDevice(
       candidateCount: 0,
       candidates: [],
       readOnly: true,
+      writeAllowed: false,
       note: '无匹配规则；保持只读，不做探测性写入',
     }
   }
@@ -47,6 +50,7 @@ export function resolveDevice(
       candidateCount: 1,
       candidates,
       readOnly: true,
+      writeAllowed: isWriteAllowed(only?.modelId),
       note: '单一候选（置信度见 candidate）；未验证能力前仍只读',
     }
   }
@@ -56,6 +60,7 @@ export function resolveDevice(
     candidateCount: matched.length,
     candidates,
     readOnly: true,
+    writeAllowed: false,
     note: '存在多个候选，必须由用户选择；当前状态禁止写入',
   }
 }

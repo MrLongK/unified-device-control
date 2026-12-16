@@ -51,6 +51,7 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 ```
 
 - 不会推送的内容：`_toolchain/`（pnpm store/electron 缓存）、`node_modules/`、`out/` 构建产物（均由 .gitignore 拦截，已用 `git check-ignore` 核实）。
+- **公开仓库只含必要代码与源码**：合同文档（docx 及其提取文本）、内部计划 `docs/S0-PLAN.md`、硬件测试日志、验收截图、`tools/` 均保留在本地，由 `.git/info/exclude` 排除，不进公开历史；完整历史归档在本地 tag `archive/full-2026-12-16`。
 
 ## 本机环境注意事项
 

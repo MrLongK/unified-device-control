@@ -35,14 +35,17 @@
 - 硬件日志：`docs/HARDWARE-TEST-LOG.md`
 - 只读枚举快照：`docs/reference/s0-hid-enum-electron.json` / `s0-hid-enum-node.json`
 
-## 远端同步
+## 远端同步（公开仓库仅含必要代码）
 
 | 项 | 值 |
 | --- | --- |
-| 远端 | `git@github.com:MrLongK/unified-device-control.git`（origin / main） |
+| 远端 | `git@github.com:MrLongK/unified-device-control.git`（origin / main，公开） |
 | 认证 | SSH ed25519（指纹 `SHA256:XR2601zX0/TnedzRmmzlxzOwzhrq6fvGwjiezqazhsg`） |
-| 首推验收 | 远端 `refs/heads/main` = `d6c44c0ee680e0c8288f6de0dbe36aa36ef2805f` = 本地 HEAD；upstream 已绑定 |
-| 维护约定 | 每次修改用 `E:\Pro\Git\cmd\git.exe` 提交并 push；不推 `_toolchain/`、`node_modules/`、`out/` |
+| 当前 main | `900fb8ce3c6b52e8388dc1cc979683651a456332`（60 个文件，仅代码/配置/README/S1-S2-STATUS 文档） |
+| 不公开（仅本地） | 合同 docx、合同提取文本（`docs/reference`）、`docs/S0-PLAN.md`、`docs/HARDWARE-TEST-LOG.md`、`docs/screenshots`、`tools/` |
+| 完整历史归档 | 本地 tag `archive/full-2026-12-16`（= `1a9da57`，含 7 个提交，**不推送**） |
+| 历史重写 | 2026-12-16 用 `--force-with-lease` 重写 main；远端旧对象在 GitHub GC/缓存清理前可能仍可被直接 sha 访问，如需彻底不可见应转私有 |
+| 维护约定 | 每次修改用 `E:\Pro\Git\cmd\git.exe` 提交并 push；`.git/info/exclude` 已排除本地私有文件，防止误提交 |
 
 ## 环境性约束（沿用 S0 结论）
 

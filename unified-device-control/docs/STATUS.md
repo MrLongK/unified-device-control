@@ -99,3 +99,11 @@
 | 厂商 ATK HUB | 已安装 Electron 应用；只读解包确认 HID I/O 在 worker（node-hid/usb），协议逻辑在 main bundle |
 | 当前状态 | **S6 阻塞**：需负责人授权对厂商专有实现取证（A/B/C 三选一），未发送任何真实报文 |
 | 证据位置 | 本地 `tools/atk-probe/`（解包与公开 CDN JS，仅本地，未推送） |
+## S6 取证尝试（A/B，2026-12-16）
+
+| 路径 | 结果 |
+| --- | --- |
+| A 静态分析（已授权） | vendor app.asar 解包完整性 3464/3464 SHA256 校验通过；确认 HID I/O 在 worker（node-hid/usb）、协议在压缩 main bundle；具体报文字段仍待逐条提取 |
+| B 内核抓包 | **不可行**：GitHub Releases 下载被重置 + 非管理员无法装 USBPcap 驱动；ETW USB profile 缺失 |
+| 设备操作 | 全程未运行/修改厂商程序，未打开真实接口，未发送任何报文 |
+| 当前状态 | S6 仍阻塞：等 A 深挖完成或 B 在管理员会话执行 |

@@ -63,3 +63,31 @@
 - **C**：暂缓 S6，保持只读现状。
 
 > 说明：无论哪种选项，都不会改变「未知设备不写入、写入必须回读、不可逆操作不做」的边界。
+
+## 7. A 路径执行进展（只读静态分析，2026-12-16）
+
+负责人授权 A 后执行，全程未运行/修改厂商程序，未向设备发送任何报文。
+
+| 项 | 结果 |
+| --- | --- |
+| 解包 | `resources/app.asar` → 3630 条目；用 asar header 内嵌 SHA256 逐文件校验 **3464/3464 全部一致**（另有 unpacked/空文件跳过），确认提取内容真实 |
+| 应用形态 | ATK HUB 3.2.35（Electron；package.json 标注 MIT，但产品源码授权仍以 EULA 为准，不作为已授权依据） |
+| HID I/O | `dist-electron/threads/HidDevice.worker.js`：worker 线程内使用 `node-hid 3.1.2` + `usb 2.9.0`（设备打开/读写都在 worker） |
+| 协议位置 | `dist-electron/main/index.js`（压缩 bundle，可见 `sendFeatureReport/getFeatureReport`、`command(...)`、`writeConfig(...)`、`HIDAsync.open`、`devicesAsync(vid,pid)` 等调用与按 usagePage/usage 过滤逻辑） |
+| 原生模块 | `node_modules/atk-mouse-system-api` 为 NAPI-RS 生成的 `.node`（Rust），鼠标系统级 API 可能在其中；协议细节需进一步二进制分析 |
+| 未完成 | 具体 Report ID / 长度 / 偏移 / 校验 / 参数字段尚未完成逐项取证（压缩 bundle 与二进制均需继续分析） |
+
+## 8. B 路径尝试结果（内核抓包，2026-12-16）
+
+| 步骤 | 实测结果 |
+| --- | --- |
+| 下载 USBPcap 1.5.4.0 | 官网页面列出文件名但无直链；GitHub Releases 直连 **connection reset / 0 字节**（与本机 electron 下载同源问题） |
+| 静默安装 | 无法进行：安装包未落地；即使落地，USBPcap 内核驱动安装需要管理员，本会话非管理员（`net session` 失败） |
+| Windows USB ETW | `wpr -start USB` 返回 0x80070002（Profile 不存在） | 
+| 结论 | **B 在本会话不可执行**；需在管理员权限会话中安装驱动后抓包，或使用另一台可安装驱动的机器 |
+
+## 9. 后续（待负责人确认下一步）
+
+1. **继续 A（推荐）**：先把压缩 main bundle 中的命令构造函数、报文长度与字段逐条提取成证据文档 + 解析/编码测试向量；原生 `.node` 仅在其承担协议编解码时才做二进制分析。
+2. **B 替代**：在管理员会话里装 USBPcap 抓一次「厂商 UI 改 DPI」的包（最硬证据）。
+3. 两者都不改变边界：先只读校验 → 再最小可恢复写入 → 回读/重连验证。

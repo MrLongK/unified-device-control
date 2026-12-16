@@ -1,9 +1,8 @@
-import { Mouse, Radio, Keyboard } from 'lucide-react'
+import { Keyboard, Mouse } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import type { MockDevice } from '../../data/mock'
 
-export function DeviceGlyph({ kind, className }: { kind: MockDevice['kind']; className?: string }): React.JSX.Element {
-  const Icon = kind === 'mouse' ? Mouse : kind === 'keyboard' ? Keyboard : Radio
+export function DeviceGlyph({ kind, className }: { kind: 'mouse' | 'keyboard'; className?: string }): React.JSX.Element {
+  const Icon = kind === 'mouse' ? Mouse : Keyboard
   return (
     <div
       className={cn(

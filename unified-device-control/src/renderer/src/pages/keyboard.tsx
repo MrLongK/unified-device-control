@@ -1,4 +1,5 @@
 import { Info, Lock } from 'lucide-react'
+import { useState } from 'react'
 import { Badge } from '../components/ui/badge'
 import { Switch } from '../components/ui/switch'
 import { Slider } from '../components/ui/slider'
@@ -8,27 +9,37 @@ import { ParameterRow } from '../components/app/parameter-row'
 import { StatTile } from '../components/app/stat-tile'
 import { WriteBar } from '../components/app/write-bar'
 import { KeyboardLayout } from './keyboard-layout'
-import { useMockStore } from '../state/mock-store'
-
-const CAPABILITY_ROWS = [
-  { label: '触发点（逐键）', state: 'verified', detail: '已读取验证 · 0.1–4.0 mm / 0.1 mm' },
-  { label: '快速触发（RT）', state: 'verified', detail: '已读取验证 · 灵敏度 0.1–1.0 mm' },
-  { label: 'DKS 动态键程', state: 'unverified', detail: '未验证：缺少协议证据' },
-  { label: 'SOCD 清洁', state: 'unverified', detail: '未验证：缺少协议证据' },
-  { label: '键位映射', state: 'unverified', detail: '未验证：布局矩阵未确认' },
-] as const
+import { useDeviceStore } from '../state/device-store'
 
 export function KeyboardPage(): React.JSX.Element {
-  const { keyboard, updateKeyboard, applyKeyboard, keyboardFeedback } = useMockStore()
+  const { devices, keyboardKey, keyboardDraft, setKeyboardDraft, applyKeyboard, keyboardFeedback, capabilityOf, valueOf } = useDeviceStore()
+  const [selectedKey, setSelectedKey] = useState('W')
+  const device = devices.find((item) => item.deviceKey === keyboardKey)
+  const actuationCap = capabilityOf(keyboardKey, 'keyboard.actuation')
+  const capabilities = (device?.capabilities ?? [])
+    .map((id) => capabilityOf(keyboardKey, id))
+    .filter((capability) => capability !== undefined)
+  const actuationReadback = valueOf(keyboardKey, 'keyboard.actuation')
+  const rapidReadback = valueOf(keyboardKey, 'keyboard.rapid_trigger')
+
+  if (!device) {
+    return (
+      <PageShell title="磁轴键盘控制" description="未发现可用键盘设备">
+        <SectionCard title="无设备" description="Mock 服务没有返回已连接的键盘">
+          <p className="text-caption text-ink-3">请在设置页把「Aero 75」重新连接（Mock 开关）后重试。</p>
+        </SectionCard>
+      </PageShell>
+    )
+  }
 
   return (
     <PageShell
       title="磁轴键盘控制"
-      description="逐键触发点与快速触发；键盘布局为示例矩阵，未做实机验证。"
+      description="触发点与快速触发经 typed IPC 写入 Mock 设备；布局仍为示例矩阵。"
       actions={
         <>
           <Badge tone="warning">布局未验证</Badge>
-          <Badge tone="neutral">Aero 75</Badge>
+          <Badge tone="neutral">{device.brand}</Badge>
         </>
       }
     >
@@ -39,99 +50,79 @@ export function KeyboardPage(): React.JSX.Element {
             description="点击按键选择要配置的键；示例 65% 布局，S6 将按真实矩阵替换"
             action={<Badge tone="outline">Mock 布局</Badge>}
           >
-            <KeyboardLayout selectedKey={keyboard.selectedKey} onSelect={(key) => updateKeyboard({ selectedKey: key })} />
+            <KeyboardLayout selectedKey={selectedKey} onSelect={setSelectedKey} />
             <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] text-ink-3">
               <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-line bg-surface-2" />常规键</span>
               <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-line bg-surface-3" />修饰键</span>
               <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-accent/40 bg-accent-soft" />已选择</span>
-              <span className="ml-auto">已选择：<span className="font-medium text-ink">{keyboard.selectedKey}</span></span>
+              <span className="ml-auto">已选择：<span className="font-medium text-ink">{selectedKey}</span></span>
             </div>
           </SectionCard>
 
           <SectionCard
-            title={`按键参数 · ${keyboard.selectedKey}`}
-            description="逐键独立参数；切换按键不会影响其他键"
-            action={<Badge tone="accent">逐键生效</Badge>}
+            title={`按键参数 · ${selectedKey}`}
+            description="当前 Mock 服务为整键盘级参数；逐键独立参数待真实协议接入"
+            action={<Badge tone="accent">整机级</Badge>}
           >
             <div className="space-y-1">
               <ParameterRow
                 label="触发点"
                 description="按下深度到达该值即触发"
-                hint={<span className="tabular text-[11px] text-ink-3">范围 0.1–4.0 mm · 步进 0.1 mm</span>}
+                hint={<span className="tabular text-[11px] text-ink-3">范围 {actuationCap?.min ?? 0.1}–{actuationCap?.max ?? 4} mm · 步进 {actuationCap?.step ?? 0.1} mm</span>}
                 control={
                   <div className="flex items-center gap-3">
                     <Slider
                       className="w-[220px]"
-                      min={0.1}
-                      max={4}
-                      step={0.1}
-                      value={[keyboard.actuation]}
-                      onValueChange={([value]) => value !== undefined && updateKeyboard({ actuation: value })}
+                      min={actuationCap?.min ?? 0.1}
+                      max={actuationCap?.max ?? 4}
+                      step={actuationCap?.step ?? 0.1}
+                      value={[keyboardDraft.actuation]}
+                      onValueChange={([value]) => value !== undefined && setKeyboardDraft({ actuation: value })}
                     />
-                    <span className="tabular w-[64px] text-right text-caption font-medium text-ink">
-                      {keyboard.actuation.toFixed(1)} mm
-                    </span>
+                    <span className="tabular w-[64px] text-right text-caption font-medium text-ink">{keyboardDraft.actuation.toFixed(1)} mm</span>
                   </div>
                 }
               />
               <ParameterRow
                 label="快速触发（Rapid Trigger）"
                 description="松开即重置，适合连续按键"
-                control={<Switch checked={keyboard.rapidTrigger} onCheckedChange={(checked) => updateKeyboard({ rapidTrigger: checked })} />}
+                control={<Switch checked={keyboardDraft.rapidTrigger} onCheckedChange={(checked) => setKeyboardDraft({ rapidTrigger: checked })} />}
               />
               <ParameterRow
                 label="RT 灵敏度"
-                description="触发与重置之间的最小位移差"
-                control={
-                  <div className="flex items-center gap-3">
-                    <Slider
-                      className="w-[220px]"
-                      min={0.1}
-                      max={1}
-                      step={0.05}
-                      disabled={!keyboard.rapidTrigger}
-                      value={[keyboard.rtSensitivity]}
-                      onValueChange={([value]) => value !== undefined && updateKeyboard({ rtSensitivity: value })}
-                    />
-                    <span className="tabular w-[64px] text-right text-caption font-medium text-ink">
-                      {keyboard.rtSensitivity.toFixed(2)} mm
-                    </span>
-                  </div>
-                }
+                description="当前能力未定义，界面不提供写入"
+                control={<Badge tone="outline"><Lock className="size-3" />未验证</Badge>}
               />
             </div>
           </SectionCard>
 
-          <WriteBar feedback={keyboardFeedback} onApply={applyKeyboard} applyLabel="写入触发点并回读" />
+          <WriteBar feedback={keyboardFeedback} onApply={() => void applyKeyboard()} applyLabel="写入触发点与快速触发并回读" />
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-4">
-          <SectionCard title="键盘状态" description="当前读取结果">
+          <SectionCard title="键盘状态" description="目标值与最近回读">
             <div className="grid grid-cols-2 gap-3">
-              <StatTile label="触发点" value={keyboard.actuation.toFixed(1)} unit="mm" tone="accent" />
-              <StatTile label="RT" value={keyboard.rapidTrigger ? '开启' : '关闭'} tone={keyboard.rapidTrigger ? 'success' : 'neutral'} />
-              <StatTile label="灵敏度" value={keyboard.rtSensitivity.toFixed(2)} unit="mm" />
-              <StatTile label="连接" value="USB-C" hint="有线" />
+              <StatTile label="触发点目标" value={keyboardDraft.actuation.toFixed(1)} unit="mm" tone="accent" />
+              <StatTile label="回读触发点" value={typeof actuationReadback === 'number' ? actuationReadback.toFixed(1) : '—'} unit="mm" tone="success" />
+              <StatTile label="RT 目标" value={keyboardDraft.rapidTrigger ? '开启' : '关闭'} tone={keyboardDraft.rapidTrigger ? 'success' : 'neutral'} />
+              <StatTile label="RT 回读" value={typeof rapidReadback === 'boolean' ? (rapidReadback ? '开启' : '关闭') : '—'} />
             </div>
           </SectionCard>
 
-          <SectionCard title="能力矩阵" description="未验证 ≠ 不支持，需要协议证据后再开放">
+          <SectionCard title="能力矩阵" description="由 Main 能力定义驱动；未验证 ≠ 不支持">
             <ul className="space-y-2">
-              {CAPABILITY_ROWS.map((row) => (
-                <li key={row.label} className="flex items-start justify-between gap-3 border-b border-line/70 py-2 last:border-b-0">
+              {capabilities.map((capability) => (
+                <li key={capability?.id} className="flex items-start justify-between gap-3 border-b border-line/70 py-2 last:border-b-0">
                   <div>
-                    <p className={row.state === 'verified' ? 'text-caption font-medium text-ink' : 'text-caption font-medium text-ink-3'}>
-                      {row.label}
+                    <p className={capability?.verified ? 'text-caption font-medium text-ink' : 'text-caption font-medium text-ink-3'}>{capability?.label}</p>
+                    <p className="text-[11px] text-ink-3">
+                      {capability?.verified ? `已验证 · ${capability.access === 'read-write' ? '可写' : '只读'}` : '未验证'}
                     </p>
-                    <p className="text-[11px] text-ink-3">{row.detail}</p>
                   </div>
-                  {row.state === 'verified' ? (
+                  {capability?.verified ? (
                     <Badge tone="success" className="shrink-0">已验证</Badge>
                   ) : (
-                    <Badge tone="outline" className="shrink-0">
-                      <Lock className="size-3" />
-                      未验证
-                    </Badge>
+                    <Badge tone="outline" className="shrink-0"><Lock className="size-3" />未验证</Badge>
                   )}
                 </li>
               ))}

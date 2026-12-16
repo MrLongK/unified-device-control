@@ -1,9 +1,33 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { appInfoSchema, IpcChannel, windowControlActionSchema } from '../shared/contracts'
+import {
+  appInfoSchema,
+  deviceChangedEventSchema,
+  getDeviceInputSchema,
+  IpcChannel,
+  mockScenarioSchema,
+  readCapabilityInputSchema,
+  setDeviceConnectedInputSchema,
+  windowControlActionSchema,
+  writeCapabilityInputSchema,
+} from '../shared/contracts'
+import type { DeviceChangedEvent } from '../shared/contracts'
+import type { CapabilityService } from './capability/service'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 
+export interface IpcDependencies {
+  service: CapabilityService
+}
+
+/** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
+export function broadcastDeviceEvent(event: DeviceChangedEvent): void {
+  const payload = deviceChangedEventSchema.parse(event)
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.deviceChangedEvent, payload)
+  }
+}
+
 /** 注册窄化 IPC：只有固定频道，参数与返回值都经 Zod 校验。 */
-export function registerIpcHandlers(): void {
+export function registerIpcHandlers(dependencies: IpcDependencies): void {
   ipcMain.handle(IpcChannel.appInfo, () => {
     return appInfoSchema.parse({
       name: 'unified-device-control',
@@ -30,5 +54,38 @@ export function registerIpcHandlers(): void {
         window.close()
         break
     }
+  })
+
+  ipcMain.handle(IpcChannel.devicesList, () => dependencies.service.listDevices())
+
+  ipcMain.handle(IpcChannel.deviceGet, (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return dependencies.service.getDevice(input.deviceKey)
+  })
+
+  ipcMain.handle(IpcChannel.capabilitiesList, (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return dependencies.service.listCapabilities(input.deviceKey)
+  })
+
+  ipcMain.handle(IpcChannel.capabilityRead, (_event, raw: unknown) => {
+    const input = readCapabilityInputSchema.parse(raw)
+    return dependencies.service.read(input)
+  })
+
+  ipcMain.handle(IpcChannel.capabilityWrite, (_event, raw: unknown) => {
+    const input = writeCapabilityInputSchema.parse(raw)
+    return dependencies.service.write(input)
+  })
+
+  ipcMain.handle(IpcChannel.mockSetScenario, (_event, raw: unknown) => {
+    dependencies.service.setScenario(mockScenarioSchema.parse(raw))
+  })
+
+  ipcMain.handle(IpcChannel.mockGetScenario, () => dependencies.service.getScenario())
+
+  ipcMain.handle(IpcChannel.mockSetConnected, (_event, raw: unknown) => {
+    const input = setDeviceConnectedInputSchema.parse(raw)
+    dependencies.service.setConnected(input.deviceKey, input.connected)
   })
 }

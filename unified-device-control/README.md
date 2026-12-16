@@ -68,3 +68,12 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 - 未验证型号不进入写入路径；写入后必须回读确认。
 - Renderer 只能通过 `window.deviceAPI` 固定方法通信，契约由 Zod(strict) 校验；Renderer 禁止 import electron/node-hid/Node API（ESLint 强制）。
 - 官方 Hub 为隔离回退链路，S8 前仅展示入口，不加载远程页面。
+## 阶段进度
+
+| 阶段 | 状态 |
+| --- | --- |
+| S0 技术验证与骨架 | 完成 |
+| S1 Design System | 完成 |
+| S2 高保真 Mock UI | 完成（26 张验收截图） |
+| S3 Mock 服务与 IPC | 完成（typed preload + Zod IPC + MockTransport/Adapter + 写入事务 + 设备事件） |
+| S4 真实 HID 只读发现 | 未开始 |

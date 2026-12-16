@@ -4,14 +4,12 @@ import { MotionConfig } from 'motion/react'
 import './styles/main.css'
 import { App } from './App'
 import { ThemeProvider, type ThemeMode } from './design-system/theme'
-import { MockStoreProvider } from './state/mock-store'
+import { DeviceStoreProvider } from './state/device-store'
 import { TooltipProvider } from './components/ui/tooltip'
 
 const params = new URLSearchParams(window.location.search)
 const isCapture = params.get('capture') === '1'
-if (isCapture) {
-  document.documentElement.classList.add('capture')
-}
+if (isCapture) document.documentElement.classList.add('capture')
 const themeParam = params.get('theme')
 const forcedTheme = themeParam === 'light' || themeParam === 'dark' ? (themeParam as ThemeMode) : undefined
 
@@ -23,9 +21,9 @@ createRoot(container).render(
     <MotionConfig reducedMotion="user">
       <ThemeProvider forcedMode={forcedTheme === 'system' ? undefined : forcedTheme}>
         <TooltipProvider delayDuration={160}>
-          <MockStoreProvider>
+          <DeviceStoreProvider>
             <App capture={isCapture} initialRoute={params.get('route')} />
-          </MockStoreProvider>
+          </DeviceStoreProvider>
         </TooltipProvider>
       </ThemeProvider>
     </MotionConfig>

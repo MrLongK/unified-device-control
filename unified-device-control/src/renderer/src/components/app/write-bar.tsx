@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, Loader2, TimerOff } from 'lucide-react'
 import { cn } from '../../lib/utils'
-import type { WriteFeedback } from '../../state/mock-store'
+import type { WriteFeedback } from '../../state/device-store'
 import { Button } from '../ui/button'
 
 const TONE = {

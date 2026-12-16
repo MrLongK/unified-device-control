@@ -1,6 +1,22 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IpcChannel, windowControlActionSchema } from '../shared/contracts'
-import type { AppInfo, HidDiagnosticsSnapshot } from '../shared/contracts'
+import {
+  deviceChangedEventSchema,
+  IpcChannel,
+  windowControlActionSchema,
+} from '../shared/contracts'
+import type {
+  AppInfo,
+  Capability,
+  CapabilityValue,
+  DeviceChangedEvent,
+  DeviceDetail,
+  DeviceSummary,
+  HidDiagnosticsSnapshot,
+  MockScenario,
+  ReadCapabilityInput,
+  WriteAndVerifyResult,
+  WriteCapabilityInput,
+} from '../shared/contracts'
 
 /**
  * 最小化 typed API：只暴露固定方法，不暴露 ipcRenderer、任意 channel 或 Node 对象。
@@ -9,6 +25,32 @@ const deviceAPI = {
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IpcChannel.appInfo) as Promise<AppInfo>,
   getHidDiagnostics: (): Promise<HidDiagnosticsSnapshot> =>
     ipcRenderer.invoke(IpcChannel.hidSnapshot) as Promise<HidDiagnosticsSnapshot>,
+  listDevices: (): Promise<DeviceSummary[]> => ipcRenderer.invoke(IpcChannel.devicesList) as Promise<DeviceSummary[]>,
+  getDevice: (deviceKey: string): Promise<DeviceDetail> =>
+    ipcRenderer.invoke(IpcChannel.deviceGet, { deviceKey }) as Promise<DeviceDetail>,
+  listCapabilities: (deviceKey: string): Promise<Capability[]> =>
+    ipcRenderer.invoke(IpcChannel.capabilitiesList, { deviceKey }) as Promise<Capability[]>,
+  readCapability: (input: ReadCapabilityInput): Promise<CapabilityValue> =>
+    ipcRenderer.invoke(IpcChannel.capabilityRead, input) as Promise<CapabilityValue>,
+  writeCapability: (input: WriteCapabilityInput): Promise<WriteAndVerifyResult> =>
+    ipcRenderer.invoke(IpcChannel.capabilityWrite, input) as Promise<WriteAndVerifyResult>,
+  onDeviceChanged: (listener: (event: DeviceChangedEvent) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = deviceChangedEventSchema.safeParse(payload)
+      if (parsed.success) listener(parsed.data)
+    }
+    ipcRenderer.on(IpcChannel.deviceChangedEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.deviceChangedEvent, handler)
+    }
+  },
+  mock: {
+    setScenario: (scenario: MockScenario): Promise<void> =>
+      ipcRenderer.invoke(IpcChannel.mockSetScenario, scenario) as Promise<void>,
+    getScenario: (): Promise<MockScenario> => ipcRenderer.invoke(IpcChannel.mockGetScenario) as Promise<MockScenario>,
+    setDeviceConnected: (deviceKey: string, connected: boolean): Promise<void> =>
+      ipcRenderer.invoke(IpcChannel.mockSetConnected, { deviceKey, connected }) as Promise<void>,
+  },
   window: {
     minimize: (): Promise<void> =>
       ipcRenderer.invoke(IpcChannel.windowControl, windowControlActionSchema.enum.minimize) as Promise<void>,

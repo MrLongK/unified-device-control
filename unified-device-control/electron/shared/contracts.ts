@@ -41,11 +41,7 @@ export const hidDiagnosticsSnapshotSchema = z
 export type HidDiagnosticsSnapshot = z.infer<typeof hidDiagnosticsSnapshotSchema>
 
 export const appInfoSchema = z
-  .object({
-    name: z.string(),
-    version: z.string(),
-    electron: z.string(),
-  })
+  .object({ name: z.string(), version: z.string(), electron: z.string() })
   .strict()
 
 export type AppInfo = z.infer<typeof appInfoSchema>
@@ -54,11 +50,169 @@ export const windowControlActionSchema = z.enum(['minimize', 'toggle-maximize', 
 
 export type WindowControlAction = z.infer<typeof windowControlActionSchema>
 
+/* ---------------- S3：设备与能力契约 ---------------- */
+
+export const supportStatusSchema = z.enum([
+  'discovered',
+  'identified',
+  'connected',
+  'readable',
+  'writable',
+  'readback_verified',
+  'onboard_saved',
+])
+
+export type SupportStatus = z.infer<typeof supportStatusSchema>
+
+export const deviceKindSchema = z.enum(['mouse', 'keyboard'])
+
+export const capabilityIdSchema = z.enum([
+  'mouse.dpi',
+  'mouse.polling_rate',
+  'mouse.button_mapping',
+  'keyboard.actuation',
+  'keyboard.rapid_trigger',
+  'keyboard.dks',
+  'keyboard.socd',
+  'keyboard.keymap',
+])
+
+export type CapabilityId = z.infer<typeof capabilityIdSchema>
+
+export const capabilitySchema = z
+  .object({
+    id: capabilityIdSchema,
+    label: z.string(),
+    kind: z.enum(['numeric', 'boolean', 'mapping']),
+    access: z.enum(['read-only', 'read-write']),
+    unit: z.enum(['dpi', 'hz', 'mm', 'level', 'none']),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    step: z.number().optional(),
+    options: z.array(z.number()).optional(),
+    verified: z.boolean(),
+  })
+  .strict()
+
+export type Capability = z.infer<typeof capabilitySchema>
+
+export const capabilityValueSchema = z
+  .object({
+    capabilityId: capabilityIdSchema,
+    kind: z.enum(['numeric', 'boolean', 'mapping']),
+    value: z.union([z.number(), z.boolean(), z.string()]),
+    readAt: z.string(),
+    verified: z.boolean(),
+  })
+  .strict()
+
+export type CapabilityValue = z.infer<typeof capabilityValueSchema>
+
+export const deviceSummarySchema = z
+  .object({
+    deviceKey: z.string(),
+    brand: z.string(),
+    model: z.string(),
+    kind: deviceKindSchema,
+    connection: z.string(),
+    supportStatus: supportStatusSchema,
+    connected: z.boolean(),
+    capabilities: z.array(capabilityIdSchema),
+  })
+  .strict()
+
+export type DeviceSummary = z.infer<typeof deviceSummarySchema>
+
+export const deviceDetailSchema = deviceSummarySchema
+  .extend({
+    firmware: z.string(),
+    transport: z.literal('mock'),
+    interfaces: z.array(hidInterfaceDescriptorSchema),
+  })
+  .strict()
+
+export type DeviceDetail = z.infer<typeof deviceDetailSchema>
+
+export const errorCodeSchema = z.enum([
+  'DEVICE_NOT_FOUND',
+  'DEVICE_AMBIGUOUS',
+  'DEVICE_NOT_VERIFIED',
+  'INTERFACE_BUSY',
+  'PROTOCOL_TIMEOUT',
+  'WRITE_REJECTED',
+  'READBACK_MISMATCH',
+])
+
+export type ErrorCode = z.infer<typeof errorCodeSchema>
+
+export const capabilityValuePayloadSchema = z.union([z.number(), z.boolean()])
+
+export const readCapabilityInputSchema = z
+  .object({ deviceKey: z.string().min(1), capabilityId: capabilityIdSchema })
+  .strict()
+
+export type ReadCapabilityInput = z.infer<typeof readCapabilityInputSchema>
+
+export const writeCapabilityInputSchema = readCapabilityInputSchema
+  .extend({ value: capabilityValuePayloadSchema })
+  .strict()
+
+export type WriteCapabilityInput = z.infer<typeof writeCapabilityInputSchema>
+
+export const writeAndVerifyResultSchema = z
+  .object({
+    deviceKey: z.string(),
+    capabilityId: capabilityIdSchema,
+    status: z.enum(['verified', 'mismatch', 'rejected', 'error']),
+    requestedValue: capabilityValuePayloadSchema,
+    beforeValue: capabilityValuePayloadSchema.optional(),
+    readbackValue: capabilityValuePayloadSchema.optional(),
+    errorCode: errorCodeSchema.optional(),
+    message: z.string(),
+    verifiedAt: z.string().optional(),
+  })
+  .strict()
+
+export type WriteAndVerifyResult = z.infer<typeof writeAndVerifyResultSchema>
+
+export const deviceChangedEventSchema = z
+  .object({
+    deviceKey: z.string(),
+    reason: z.enum(['value-changed', 'connected', 'disconnected', 'capabilities-changed']),
+    capabilityId: capabilityIdSchema.optional(),
+    value: capabilityValuePayloadSchema.optional(),
+    at: z.string(),
+  })
+  .strict()
+
+export type DeviceChangedEvent = z.infer<typeof deviceChangedEventSchema>
+
+export const mockScenarioSchema = z.enum(['ok', 'mismatch', 'timeout'])
+
+export type MockScenario = z.infer<typeof mockScenarioSchema>
+
+export const setDeviceConnectedInputSchema = z
+  .object({ deviceKey: z.string().min(1), connected: z.boolean() })
+  .strict()
+
+export type SetDeviceConnectedInput = z.infer<typeof setDeviceConnectedInputSchema>
+
+export const getDeviceInputSchema = z.object({ deviceKey: z.string().min(1) }).strict()
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
   hidSnapshot: 'diagnostics:hid-snapshot',
   windowControl: 'window:control',
+  devicesList: 'devices:list',
+  deviceGet: 'devices:get',
+  capabilitiesList: 'capabilities:list',
+  capabilityRead: 'capability:read',
+  capabilityWrite: 'capability:write',
+  deviceChangedEvent: 'events:device-changed',
+  mockSetScenario: 'mock:set-scenario',
+  mockGetScenario: 'mock:get-scenario',
+  mockSetConnected: 'mock:set-connected',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

@@ -54,3 +54,12 @@
 3. pnpm 11 配置在 `pnpm-workspace.yaml`（`allowBuilds` / `storeDir`），store 在工作区 `_toolchain/pnpm-store`。
 4. electron 二进制经 npmmirror 镜像下载；无 MSVC，node-hid 走 N-API 预编译。
 5. 本地 Git 为 `E:\Pro\Git`（PortableGit 2.56.1，官方 sha256 校验）；所有提交使用该 git。
+## S3 结果（2026-12-16）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | Main Mock 服务（transport/adapter/registry/capability service）、typed preload、Zod IPC、设备事件、IPC 驱动渲染层 |
+| 校验 | typecheck / lint / build 通过；`pnpm test` 22/22；`pnpm smoke` SMOKE_OK |
+| 截图 | 26 张双主题截图已按 IPC 数据重截（设备、能力、回读值均来自 Main） |
+| 已知限制 | 档案未落库、键盘参数为整机级、映射只读；真实 HID 仍只读枚举 |
+| 下一阶段 | S4 真实 HID 只读发现（枚举/多 interface/插拔差集/设备锁） |

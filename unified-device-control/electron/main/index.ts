@@ -1,8 +1,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
-import { registerIpcHandlers } from './ipc'
+import { registerIpcHandlers, broadcastDeviceEvent } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
+import { CapabilityService } from './capability/service'
+import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
+import { MockTransport } from './mock/transport'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -14,16 +17,6 @@ function readArg(name: string): string | undefined {
   return arg?.slice(prefix.length)
 }
 
-const CAPTURE_PAGES = [
-  'dashboard',
-  'mouse',
-  'keyboard',
-  'profiles',
-  'library',
-  'hub',
-  'settings',
-] as const
-
 const CAPTURE_SIZES = [
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
@@ -31,6 +24,15 @@ const CAPTURE_SIZES = [
 ] as const
 
 const CAPTURE_THEMES = ['light', 'dark'] as const
+
+/** 组装 S3 Mock 服务（transport → registry → capability service）。 */
+function createServices(): CapabilityService {
+  const transport = new MockTransport(
+    MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
+  )
+  const registry = new DeviceRegistry()
+  return new CapabilityService(registry, transport, broadcastDeviceEvent)
+}
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
   const window = new BrowserWindow({
@@ -64,7 +66,7 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
 }
 
 async function runSmokeMode(): Promise<void> {
-  registerIpcHandlers()
+  registerIpcHandlers({ service: createServices() })
   const window = createWindow({ show: false })
   const loaded = new Promise<void>((resolve) => {
     window.webContents.once('did-finish-load', () => resolve())
@@ -84,12 +86,12 @@ async function runEnumerateMode(): Promise<void> {
 }
 
 async function runCaptureMode(): Promise<void> {
-  registerIpcHandlers()
+  const service = createServices()
+  registerIpcHandlers({ service })
   const outDir = readArg('out') ?? join(process.cwd(), 'docs', 'screenshots')
   const onlyPages = readArg('pages')?.split(',').filter(Boolean)
   const onlySizes = readArg('sizes')?.split(',').filter(Boolean)
   mkdirSync(outDir, { recursive: true })
-  // 预热 node-hid：首次加载原生模块可能较慢，避免首个页面诊断尚未返回
   await buildHidDiagnosticsSnapshot().catch(() => undefined)
 
   const window = createWindow({ show: false })
@@ -98,7 +100,15 @@ async function runCaptureMode(): Promise<void> {
     const key = `${size.width}x${size.height}`
     return !onlySizes || onlySizes.includes(key)
   })
-  const pages = CAPTURE_PAGES.filter((page) => !onlyPages || onlyPages.includes(page))
+  const pages = [
+    'dashboard',
+    'mouse',
+    'keyboard',
+    'profiles',
+    'library',
+    'hub',
+    'settings',
+  ].filter((page) => !onlyPages || onlyPages.includes(page))
 
   for (const size of sizes) {
     for (const theme of CAPTURE_THEMES) {
@@ -107,7 +117,7 @@ async function runCaptureMode(): Promise<void> {
         await window.loadFile(rendererFile, {
           query: { capture: '1', theme, route: page, size: `${size.width}x${size.height}` },
         })
-        await new Promise((resolve) => setTimeout(resolve, 1800))
+        await new Promise((resolve) => setTimeout(resolve, 3000))
         const image = await window.webContents.capturePage()
         const fileName = `${size.width}x${size.height}-${theme}-${page}.png`
         writeFileSync(join(outDir, fileName), image.toPNG())
@@ -131,7 +141,7 @@ void app.whenReady().then(async () => {
     await runSmokeMode()
     return
   }
-  registerIpcHandlers()
+  registerIpcHandlers({ service: createServices() })
   createWindow({ show: true })
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true })

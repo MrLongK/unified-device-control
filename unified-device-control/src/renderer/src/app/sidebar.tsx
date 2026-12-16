@@ -76,7 +76,7 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
         <p className="mt-1.5 text-[11px] leading-[16px] text-ink-3">未验证型号不进入写入路径；写入后必须回读确认。</p>
         <div className="mt-2 flex items-center gap-1 text-[11px] text-ink-3">
           <CircleHelp className="size-3.5" />
-          S3 Mock 服务 · 无真实 HID 访问
+          S5 身份注册 · 真实 HID 只读
         </div>
       </div>
     </aside>

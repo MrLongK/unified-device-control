@@ -43,7 +43,7 @@ export function broadcastHidChanged(event: HidChangedEvent): void {
 export function registerIpcHandlers(dependencies: IpcDependencies): void {
   ipcMain.handle(IpcChannel.appInfo, () => {
     return appInfoSchema.parse({
-      name: 'unified-device-control',
+      name: 'KM Hub',
       version: '0.1.0',
       electron: process.versions.electron ?? 'unknown',
     })

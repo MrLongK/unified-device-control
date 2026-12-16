@@ -55,7 +55,7 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
     show: options.show ?? false,
     frame: false,
     backgroundColor: '#00000000',
-    title: '统一设备控制',
+    title: 'KM Hub — KeyMouse Hub',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

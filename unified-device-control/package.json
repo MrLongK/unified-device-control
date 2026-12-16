@@ -1,8 +1,9 @@
 {
   "name": "unified-device-control",
+  "productName": "KM Hub",
   "version": "0.1.0",
   "private": true,
-  "description": "跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）",
+  "description": "KM Hub（KeyMouse Hub）— 跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）",
   "main": "./out/main/index.js",
   "license": "UNLICENSED",
   "packageManager": "pnpm@11.28.5",

@@ -21,7 +21,8 @@ export function TitleBar({ pageLabel, onOpenSettings }: { pageLabel: string; onO
         <div className="relative flex size-[24px] items-center justify-center overflow-hidden rounded-[8px] bg-gradient-to-br from-accent to-[#8f9dff] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
           <span className="size-[7px] rounded-full border border-white/80" />
         </div>
-        <span className="text-[13px] font-semibold tracking-[-0.01em]">Unify</span>
+        <span className="text-[13px] font-semibold tracking-[-0.01em]">KM Hub</span>
+        <span className="hidden text-[10px] tracking-[0.06em] text-ink-3 sm:inline">KEYMOUSE HUB</span>
         <span className="mx-1 h-3.5 w-px bg-line-strong/70" />
         <span className="text-caption text-ink-3">{pageLabel}</span>
       </div>

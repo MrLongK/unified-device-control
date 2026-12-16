@@ -35,8 +35,8 @@ describe('共享契约 schema', () => {
   })
 
   it('appInfo 契约拒绝结构漂移', () => {
-    expect(appInfoSchema.parse({ name: 'unified-device-control', version: '0.1.0', electron: '45.7.0' })).toEqual({
-      name: 'unified-device-control',
+    expect(appInfoSchema.parse({ name: 'KM Hub', version: '0.1.0', electron: '45.7.0' })).toEqual({
+      name: 'KM Hub',
       version: '0.1.0',
       electron: '45.7.0',
     })

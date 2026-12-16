@@ -222,7 +222,7 @@ export function SettingsPage(): React.JSX.Element {
             <div className="space-y-2 text-caption">
               <div className="flex justify-between"><span className="text-ink-3">应用版本</span><span className="tabular">0.1.0</span></div>
               <div className="flex justify-between"><span className="text-ink-3">Electron</span><span className="tabular">{diagnostics?.runtime.electron ?? '—'}</span></div>
-              <div className="flex justify-between"><span className="text-ink-3">当前阶段</span><span>S3 Mock 服务与 IPC</span></div>
+              <div className="flex justify-between"><span className="text-ink-3">当前阶段</span><span>S5 身份注册 · 真实 HID 只读</span></div>
             </div>
           </SectionCard>
           <SectionCard title="数据与隐私" description="本地优先，默认不上传">

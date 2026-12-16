@@ -1,4 +1,6 @@
-# unified-device-control
+# KM Hub（KeyMouse Hub）
+
+> 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
 跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0 骨架 + S1 Design System + S2 高保真 Mock UI**。
 

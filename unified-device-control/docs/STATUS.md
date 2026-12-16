@@ -63,3 +63,12 @@
 | 截图 | 26 张双主题截图已按 IPC 数据重截（设备、能力、回读值均来自 Main） |
 | 已知限制 | 档案未落库、键盘参数为整机级、映射只读；真实 HID 仍只读枚举 |
 | 下一阶段 | S4 真实 HID 只读发现（枚举/多 interface/插拔差集/设备锁） |
+## S4 结果（2026-12-16）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | 真实 HID 异步枚举、物理设备聚合（多 interface 保留）、4s 轮询差集事件、设备锁机制、设置页只读发现卡片、`--hid-discover` CLI |
+| 实测 | 23 个 HID interface → 6 个物理设备；ATK 8K Dongle 聚合 10 interface；`readOnly: true` |
+| 门禁 | typecheck/lint/build 通过；`pnpm test` 30/30；`pnpm smoke` SMOKE_OK |
+| 限制 | Windows 设备通知未接入（无原生模块），插拔为 4s 轮询差集；未验证任何真实设备能力 |
+| 下一阶段 | S5 型号身份与能力注册（需负责人确认样机型号/固件） |

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   deviceChangedEventSchema,
+  hidChangedEventSchema,
   IpcChannel,
   windowControlActionSchema,
 } from '../shared/contracts'
@@ -11,7 +12,9 @@ import type {
   DeviceChangedEvent,
   DeviceDetail,
   DeviceSummary,
+  HidChangedEvent,
   HidDiagnosticsSnapshot,
+  HidDiscoverySnapshot,
   MockScenario,
   ReadCapabilityInput,
   WriteAndVerifyResult,
@@ -26,6 +29,20 @@ const deviceAPI = {
   getHidDiagnostics: (): Promise<HidDiagnosticsSnapshot> =>
     ipcRenderer.invoke(IpcChannel.hidSnapshot) as Promise<HidDiagnosticsSnapshot>,
   listDevices: (): Promise<DeviceSummary[]> => ipcRenderer.invoke(IpcChannel.devicesList) as Promise<DeviceSummary[]>,
+  getHidDiscovery: (): Promise<HidDiscoverySnapshot> =>
+    ipcRenderer.invoke(IpcChannel.hidDiscovery) as Promise<HidDiscoverySnapshot>,
+  refreshHidDiscovery: (): Promise<HidDiscoverySnapshot> =>
+    ipcRenderer.invoke(IpcChannel.hidRefresh) as Promise<HidDiscoverySnapshot>,
+  onHidChanged: (listener: (event: HidChangedEvent) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = hidChangedEventSchema.safeParse(payload)
+      if (parsed.success) listener(parsed.data)
+    }
+    ipcRenderer.on(IpcChannel.hidChangedEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.hidChangedEvent, handler)
+    }
+  },
   getDevice: (deviceKey: string): Promise<DeviceDetail> =>
     ipcRenderer.invoke(IpcChannel.deviceGet, { deviceKey }) as Promise<DeviceDetail>,
   listCapabilities: (deviceKey: string): Promise<Capability[]> =>

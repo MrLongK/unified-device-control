@@ -16,6 +16,7 @@ export const hidInterfaceDescriptorSchema = z
     manufacturer: z.string().optional(),
     product: z.string().optional(),
     release: z.number().int().min(0).max(0xffff).optional(),
+    serialNumber: z.string().optional(),
   })
   .strict()
 
@@ -199,6 +200,57 @@ export type SetDeviceConnectedInput = z.infer<typeof setDeviceConnectedInputSche
 
 export const getDeviceInputSchema = z.object({ deviceKey: z.string().min(1) }).strict()
 
+/* ---------------- S4：真实 HID 只读发现契约 ---------------- */
+
+export const hidInterfaceSummarySchema = z
+  .object({
+    usagePage: z.number().int().min(0).max(0xffff).optional(),
+    usage: z.number().int().min(0).max(0xffff).optional(),
+    interfaceNumber: z.number().int().min(-1).max(0xff).optional(),
+  })
+  .strict()
+
+export type HidInterfaceSummary = z.infer<typeof hidInterfaceSummarySchema>
+
+export const hidDeviceSummarySchema = z
+  .object({
+    deviceKey: z.string(),
+    vendorId: z.number().int().min(0).max(0xffff),
+    productId: z.number().int().min(0).max(0xffff),
+    product: z.string().optional(),
+    manufacturer: z.string().optional(),
+    release: z.number().int().min(0).max(0xffff).optional(),
+    interfaceCount: z.number().int().min(1),
+    interfaces: z.array(hidInterfaceSummarySchema),
+  })
+  .strict()
+
+export type HidDeviceSummary = z.infer<typeof hidDeviceSummarySchema>
+
+export const hidDiscoverySnapshotSchema = z
+  .object({
+    capturedAt: z.string(),
+    readOnly: z.literal(true),
+    deviceCount: z.number().int().min(0),
+    interfaceCount: z.number().int().min(0),
+    devices: z.array(hidDeviceSummarySchema),
+    locks: z.array(z.object({ deviceKey: z.string(), owner: z.string(), acquiredAt: z.string() }).strict()),
+    warnings: z.array(z.string()),
+  })
+  .strict()
+
+export type HidDiscoverySnapshot = z.infer<typeof hidDiscoverySnapshotSchema>
+
+export const hidChangedEventSchema = z
+  .object({
+    reason: z.enum(['added', 'removed']),
+    deviceKeys: z.array(z.string()),
+    at: z.string(),
+  })
+  .strict()
+
+export type HidChangedEvent = z.infer<typeof hidChangedEventSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -213,6 +265,9 @@ export const IpcChannel = {
   mockSetScenario: 'mock:set-scenario',
   mockGetScenario: 'mock:get-scenario',
   mockSetConnected: 'mock:set-connected',
+  hidDiscovery: 'hid:discovery',
+  hidRefresh: 'hid:refresh',
+  hidChangedEvent: 'events:hid-changed',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

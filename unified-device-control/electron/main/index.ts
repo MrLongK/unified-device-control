@@ -1,15 +1,20 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
-import { registerIpcHandlers, broadcastDeviceEvent } from './ipc'
+import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 import { CapabilityService } from './capability/service'
 import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
 import { MockTransport } from './mock/transport'
+import { HidWatcher } from './hid/watch'
+import { enumerateHidRecords } from './hid/records'
+import { InterfaceLockManager } from './device/locks'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
 const isCaptureMode = process.argv.includes('--capture')
+const isDiscoverMode = process.argv.includes('--hid-discover')
+let activeHid: HidWatcher | null = null
 
 function readArg(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -25,13 +30,16 @@ const CAPTURE_SIZES = [
 
 const CAPTURE_THEMES = ['light', 'dark'] as const
 
-/** 组装 S3 Mock 服务（transport → registry → capability service）。 */
-function createServices(): CapabilityService {
+/** 组装运行时：S3 Mock 能力服务 + S4 真实 HID 只读监视（含设备锁登记）。 */
+function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: InterfaceLockManager } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
   )
   const registry = new DeviceRegistry()
-  return new CapabilityService(registry, transport, broadcastDeviceEvent)
+  const locks = new InterfaceLockManager()
+  const service = new CapabilityService(registry, transport, broadcastDeviceEvent)
+  const hid = new HidWatcher(() => enumerateHidRecords(), broadcastHidChanged, 4000, () => locks.states())
+  return { service, hid, locks }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -66,7 +74,8 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
 }
 
 async function runSmokeMode(): Promise<void> {
-  registerIpcHandlers({ service: createServices() })
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
   const window = createWindow({ show: false })
   const loaded = new Promise<void>((resolve) => {
     window.webContents.once('did-finish-load', () => resolve())
@@ -79,6 +88,13 @@ async function runSmokeMode(): Promise<void> {
   app.quit()
 }
 
+async function runDiscoverMode(): Promise<void> {
+  const watcher = new HidWatcher(() => enumerateHidRecords(), () => undefined)
+  const snapshot = await watcher.scanNow()
+  process.stdout.write(`HID_DISCOVERY=${JSON.stringify(snapshot, null, 2)}\n`)
+  app.quit()
+}
+
 async function runEnumerateMode(): Promise<void> {
   const snapshot = await buildHidDiagnosticsSnapshot()
   process.stdout.write(`HID_ENUMERATION_SNAPSHOT=${JSON.stringify(snapshot, null, 2)}\n`)
@@ -86,8 +102,9 @@ async function runEnumerateMode(): Promise<void> {
 }
 
 async function runCaptureMode(): Promise<void> {
-  const service = createServices()
-  registerIpcHandlers({ service })
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  await runtime.hid.scanNow()
   const outDir = readArg('out') ?? join(process.cwd(), 'docs', 'screenshots')
   const onlyPages = readArg('pages')?.split(',').filter(Boolean)
   const onlySizes = readArg('sizes')?.split(',').filter(Boolean)
@@ -133,6 +150,10 @@ void app.whenReady().then(async () => {
     await runEnumerateMode()
     return
   }
+  if (isDiscoverMode) {
+    await runDiscoverMode()
+    return
+  }
   if (isCaptureMode) {
     await runCaptureMode()
     return
@@ -141,13 +162,17 @@ void app.whenReady().then(async () => {
     await runSmokeMode()
     return
   }
-  registerIpcHandlers({ service: createServices() })
+  const runtime = createRuntime()
+  activeHid = runtime.hid
+  registerIpcHandlers(runtime)
   createWindow({ show: true })
+  void runtime.hid.start()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true })
   })
 })
 
 app.on('window-all-closed', () => {
+  activeHid?.stop()
   if (process.platform !== 'darwin') app.quit()
 })

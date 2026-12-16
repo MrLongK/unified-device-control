@@ -9,7 +9,7 @@ import { SectionCard } from '../components/app/section-card'
 import { ParameterRow } from '../components/app/parameter-row'
 import { useTheme, type ThemeMode } from '../design-system/theme'
 import { useDeviceStore } from '../state/device-store'
-import type { HidDiagnosticsSnapshot, MockScenario } from '@shared/contracts'
+import type { HidDiagnosticsSnapshot, HidDiscoverySnapshot, MockScenario } from '@shared/contracts'
 
 const SCENARIOS: { id: MockScenario; label: string; hint: string }[] = [
   { id: 'ok', label: '正常', hint: '写入成功并回读一致' },
@@ -22,6 +22,9 @@ export function SettingsPage(): React.JSX.Element {
   const { devices, scenario, setScenario, setDeviceConnected } = useDeviceStore()
   const [diagnostics, setDiagnostics] = useState<HidDiagnosticsSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
+  const [discovery, setDiscovery] = useState<HidDiscoverySnapshot | null>(null)
+  const [discoveryLoading, setDiscoveryLoading] = useState(false)
+  const [lastHidEvent, setLastHidEvent] = useState<string | null>(null)
   const [autoStart, setAutoStart] = useState(false)
   const [tray, setTray] = useState(true)
   const [motion, setMotion] = useState(true)
@@ -34,8 +37,22 @@ export function SettingsPage(): React.JSX.Element {
       .finally(() => setLoading(false))
   }
 
+  const refreshDiscovery = (): void => {
+    setDiscoveryLoading(true)
+    void window.deviceAPI
+      .getHidDiscovery()
+      .then((snapshot) => setDiscovery(snapshot))
+      .finally(() => setDiscoveryLoading(false))
+  }
+
   useEffect(() => {
     refresh()
+    refreshDiscovery()
+    const unsubscribe = window.deviceAPI.onHidChanged((event) => {
+      setLastHidEvent(`${event.reason === 'added' ? '新增' : '移除'} ${event.deviceKeys.length} 个设备（${event.at.slice(11, 19)}）`)
+      refreshDiscovery()
+    })
+    return unsubscribe
   }, [])
 
   return (
@@ -75,6 +92,69 @@ export function SettingsPage(): React.JSX.Element {
           <SectionCard title="启动与行为" description="桌面常驻相关选项（Mock 开关，不落盘）">
             <ParameterRow label="开机启动" description="Windows 登录后自动运行" control={<Switch checked={autoStart} onCheckedChange={setAutoStart} />} />
             <ParameterRow label="关闭窗口时最小化到托盘" description="保持设备连接与状态监听" control={<Switch checked={tray} onCheckedChange={setTray} />} />
+          </SectionCard>
+
+          <SectionCard
+            title="真实 HID 只读发现"
+            description="node-hid 异步枚举，按物理设备聚合多 interface；定时轮询兜底，不打开接口、不发送报文"
+            action={
+              <div className="flex items-center gap-2">
+                <Badge tone="success">只读</Badge>
+                <Button size="sm" variant="secondary" onClick={refreshDiscovery} disabled={discoveryLoading}>
+                  <RotateCcw className="size-3.5" />
+                  {discoveryLoading ? '扫描中…' : '扫描'}
+                </Button>
+              </div>
+            }
+          >
+            {discovery ? (
+              <>
+                <div className="grid grid-cols-3 gap-3">
+                  {[
+                    ['物理设备', String(discovery.deviceCount)],
+                    ['HID 接口', String(discovery.interfaceCount)],
+                    ['已锁定', String(discovery.locks.length)],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-[12px] border border-line/80 bg-surface-2/60 px-3 py-2">
+                      <p className="text-[11px] text-ink-3">{label}</p>
+                      <p className="tabular mt-0.5 text-[15px] font-semibold text-ink">{value}</p>
+                    </div>
+                  ))}
+                </div>
+                <ul className="mt-3 max-h-[260px] divide-y divide-line/70 overflow-y-auto rounded-[12px] border border-line/70">
+                  {discovery.devices.map((device) => (
+                    <li key={device.deviceKey} className="px-3 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="tabular shrink-0 font-mono text-[11px] text-ink-3">
+                          0x{device.vendorId.toString(16).padStart(4, '0')}:0x{device.productId.toString(16).padStart(4, '0')}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-caption text-ink">{device.product ?? device.manufacturer ?? '未命名设备'}</span>
+                        <Badge tone="neutral">{device.interfaceCount} 接口</Badge>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10px] text-ink-3">{device.deviceKey}</span>
+                        {device.interfaces.map((item, index) => (
+                          <span key={index} className="rounded-[5px] border border-line/70 px-1 font-mono text-[10px] text-ink-3">
+                            {item.usagePage ?? '?'}:{item.usage ?? '?'}
+                          </span>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                  {discovery.devices.length === 0 && <li className="px-3 py-6 text-center text-caption text-ink-3">未枚举到 HID 设备</li>}
+                </ul>
+                {discovery.warnings.length > 0 && (
+                  <p className="mt-2 text-[11px] text-warning">{discovery.warnings.join('；')}</p>
+                )}
+                <p className="mt-2 text-[11px] text-ink-3">
+                  快照 {new Date(discovery.capturedAt).toLocaleString('zh-CN')} · 每 4s 轮询差集（设备到达/移除）。
+                  Windows 设备通知未接入（无原生模块），当前为兜底轮询；接口 path 等运行时字段不展示。
+                  {lastHidEvent ? ` 最近事件：${lastHidEvent}` : ''}
+                </p>
+              </>
+            ) : (
+              <p className="text-caption text-ink-3">正在扫描 HID 设备…</p>
+            )}
           </SectionCard>
 
           <SectionCard

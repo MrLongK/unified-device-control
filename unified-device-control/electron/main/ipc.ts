@@ -10,12 +10,14 @@ import {
   windowControlActionSchema,
   writeCapabilityInputSchema,
 } from '../shared/contracts'
-import type { DeviceChangedEvent } from '../shared/contracts'
+import type { DeviceChangedEvent, HidChangedEvent } from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
+import type { HidWatcher } from './hid/watch'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 
 export interface IpcDependencies {
   service: CapabilityService
+  hid: HidWatcher
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -23,6 +25,14 @@ export function broadcastDeviceEvent(event: DeviceChangedEvent): void {
   const payload = deviceChangedEventSchema.parse(event)
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IpcChannel.deviceChangedEvent, payload)
+  }
+}
+
+/** HID 插拔事件广播（只读发现结果）。 */
+export function broadcastHidChanged(event: HidChangedEvent): void {
+  const payload = event
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.hidChangedEvent, payload)
   }
 }
 
@@ -88,4 +98,8 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     const input = setDeviceConnectedInputSchema.parse(raw)
     dependencies.service.setConnected(input.deviceKey, input.connected)
   })
+
+  ipcMain.handle(IpcChannel.hidDiscovery, async () => dependencies.hid.scanNow())
+
+  ipcMain.handle(IpcChannel.hidRefresh, async () => dependencies.hid.scanNow())
 }

@@ -69,8 +69,11 @@ export const MODEL_RULES: ModelRule[] = [
     vendorId: 0x373b,
     productIds: [0x1044],
     productIncludes: ['atk rs7 rgb'],
-    evidence: ['本地只读枚举（S0，2026-12-16）：VID 0x373b / PID 0x1044 / product "ATK RS7 RGB" / manufacturer "ATK GEAR"'],
-    note: '仅凭设备自报描述匹配；磁轴能力与固件版本未经握手验证',
+    evidence: [
+      '用户确认（2026-12-16）：键盘样机为 ATK RS7 RGB',
+      '本地只读枚举（S0，2026-12-16）：VID 0x373b / PID 0x1044 / product "ATK RS7 RGB" / manufacturer "ATK GEAR"',
+    ],
+    note: '型号已由用户确认；磁轴能力与固件版本仍未经握手验证',
   },
   {
     modelId: 'atk.mouse-liekong-z1',
@@ -86,7 +89,7 @@ export const MODEL_RULES: ModelRule[] = [
       '用户确认（2026-12-16）：鼠标样机为 ATK 烈空 Z1',
       '本地只读枚举（S0，2026-12-16）：VID 0x373b / PID 0x101b / product "ATK Mouse 8K Dongle" / 10 个接口',
     ],
-    note: '接收器链路下的型号由用户声明；固件/连接方式未确认，无协议证据',
+    note: '用户声明型号为烈空 Z1，连接方式为 2.4G（经 8K 无线接收器）；固件版本与协议证据未确认',
   },
   {
     modelId: 'atk.horizon',

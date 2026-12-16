@@ -10,7 +10,7 @@
 | 键盘样机 | **ATK RS7 RGB**（`hid:373b:1044:atk-rs7-rgb`） | 用户确认（2026-12-16）+ 只读枚举 |
 | 固件版本 | 未确认 | — |
 | 连接方式 | 鼠标 **2.4G**（经 8K 无线接收器） | 用户确认（2026-12-16） |
-| 协议证据 | **无** | — |
+| 协议证据 | **已有（E1+E2）**：鼠标 COMPX Output Report 8 协议（`docs/s6-evidence/mouse-polling-experiment.md`）与键盘灯光/回报率 32B 报告（`docs/s6-evidence/keyboard-hid-lighting-protocol.md`）；E3/E4 本产品主动验证待做 | ATK HUB 3.2.35 静态 + USBPcap 抓包 |
 
 ## 2. 当前状态（诚实口径）
 
@@ -91,3 +91,16 @@
 1. **继续 A（推荐）**：先把压缩 main bundle 中的命令构造函数、报文长度与字段逐条提取成证据文档 + 解析/编码测试向量；原生 `.node` 仅在其承担协议编解码时才做二进制分析。
 2. **B 替代**：在管理员会话里装 USBPcap 抓一次「厂商 UI 改 DPI」的包（最硬证据）。
 3. 两者都不改变边界：先只读校验 → 再最小可恢复写入 → 回读/重连验证。
+
+## 10. 当前 S6 状态（2026-12-16 更新）
+
+- **已解除“无协议证据”阻塞**：
+  - 鼠标（ATK Mouse 8K Dongle，PID 0x101B）：从 `resources/main/app.asar!static/filter-ede1uxOO.js` 还原 COMPX Output Report 8 协议（17 字节 wire、校验 `85 - sum`、`Pe` 命令、`tt` 配置块、`Re.ReportRate`），与 v6 抓包查询帧/响应逐字节一致；实现于 `electron/main/adapters/atk/compx-mouse-*.ts`，固定向量单测 13 项。
+  - 键盘（RS7 RGB，PID 0x1044）：灯光/回报率 32 字节中断 OUT 报告已解出并有跨重枚举回读验证（`keyboard-hid-lighting-protocol.md`），待 S7 实现。
+- **新增只读探测 CLI**：`pnpm s6:mouse-probe`（只发 Get* 查询）；受控 E4 入口 `--s6-mouse-verify=<hz> --confirm-write`（读完整配置块→仅改 reportRate→写→回读→close/reopen 重读→恢复原值；未加 `--confirm-write` 拒绝执行）。
+- **当前真实阻塞**：无线鼠标休眠/离线。实机只读探测得到 `GetWirelessMouseOnline → online=false, rfId=(3c,92,22)`；`GetMouseCIDMID` / `GetMouseVersion` / `GetEEPROM(0,10)` 超时；`GetDongleVersion` 返回 Fail。因此 E3 读取对照 / E4 写入回读重连**尚未执行**。
+- **门禁**：`PROTOCOL_EVIDENCE` 两型号状态为 `intake`（非 `verified`），`writeAllowed=false` 保持；能力 `mouse.polling_rate` 为 `verified=false`；本产品未发送任何 Set* 写入命令。
+- **下一步**：唤醒/打开无线鼠标后：
+  1. `pnpm s6:mouse-probe` 读取配置块并核对回报率；
+  2. 选择与当前不同的合法档位执行 `electron . --s6-mouse-verify=<hz> --confirm-write` 完成写入→回读→重开→恢复原值；
+  3. 将实测结果写入 `HARDWARE-TEST-LOG.md`，再把能力/证据状态升为 `verified` 并回归全部门禁后，才进入 S7。

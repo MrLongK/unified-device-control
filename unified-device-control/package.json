@@ -21,6 +21,7 @@
     "hid:enum-electron": "electron . --hid-enumerate",
     "hid:discover": "electron . --hid-discover",
     "identity:map": "electron . --identity-map",
+    "s6:mouse-probe": "electron . --s6-mouse-probe",
     "smoke": "electron . --smoke",
     "capture": "electron . --capture"
   },

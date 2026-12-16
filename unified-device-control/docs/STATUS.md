@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | S2 完成（S0/S1/S2 已交付） |
+| 当前阶段 | **S6 进行中**（S0–S5 已完成；S6 协议层 E1/E2 已解出，E3/E4 待鼠标上线） |
 | 更新时间 | 2026-12-16 |
-| 阶段结论 | 通过：骨架 + 设计系统 + 高保真 Mock UI 全部落地并实测 |
-| 下一阶段 | S3 Mock 服务与 IPC（等负责人确认后开始） |
+| 阶段结论 | S6 不再阻塞于“无协议证据”：已从 ATK HUB 3.2.35 静态 bundle + USBPcap 抓包解出 COMPX 鼠标协议与 RS7 键盘灯光/回报率协议，并实现鼠标协议编解码与固定测试向量；E3/E4 被无线鼠标休眠/离线阻塞 |
+| 下一阶段 | 鼠标唤醒/上线后执行 `s6:mouse-probe` 与受控 `--s6-mouse-verify=<hz> --confirm-write` 完成 E3/E4；之后回归 S6 门禁再进入 S7 |
 
 ## 各阶段实测结果
 
@@ -112,8 +112,22 @@
 | 项 | 结果 |
 | --- | --- |
 | 抓包链路 | 已打通（无空格输出路径；v4/v6/v7 均产出 5–14MB 可解析 pcap） |
-| 动态证据 | 鼠标接收器 HID SET_REPORT 捕获到（Report ID 0x08 / 17 字节 / 值 0x10、0x12、0x03，E2） |
-| 键盘写入 | 未捕获到（仅 SET_IDLE 与描述符） |
+| 动态证据 | ~~鼠标接收器 HID SET_REPORT 捕获到（Report ID 0x08 / 17 字节 / 值 0x10、0x12、0x03，E2）~~ → **已更正**：这些是 Output Report 8 的只读查询帧（GetMouseCIDMID=0x10 / GetMouseVersion=0x12 / GetWirelessMouseOnline=0x03），非配置写入；见 `docs/s6-evidence/mouse-polling-experiment.md` |
+| 键盘写入 | 该窗口未捕获到（仅 SET_IDLE 与描述符）；后续 v8/v9 已确认中断 OUT `0x03` 上的 32B 灯光/回报率报告（见下文与 `keyboard-hid-lighting-protocol.md`） |
 | 阻塞 | 用户为远程环境，无法完成鼠标物理对照与可控灯光窗口；暂停实验 |
 | 门禁 | 真实设备仍然 writeAllowed=false，未发起任何本产品写入 |
 | 证据 | docs/s6-evidence/*.md，本地 capture/*.pcapng 未公开 |
+
+## S6 协议还原与只读探测（2026-12-16）
+
+| 项 | 结果 |
+| --- | --- |
+| 键盘协议（E1+E2） | RS7 RGB 灯光 `07 41 <effect> 00 7f ff 00 00 64`（int OUT 0x03，32B）/ GET `08 41 ...` / 回报率 `03 96 22 xx`（1/2/4/8 = 1k/2k/4k/8k）；跨重枚举回读验证；见 `docs/s6-evidence/keyboard-hid-lighting-protocol.md` |
+| 鼠标协议（E1+E2 查询） | COMPX Output Report 8：wire 17B（ReportID 8 + 16B 帧），校验 `85 - sum([8, frame[0..14]]) & 0xff`；配置块 `GetEEPROM(8)/SetEEPROM(7)` @ address 0，len 10；`Re.ReportRate` 编码 `1000→1,500→2,250→4,125→8,2000→16,4000→32,8000→64`；见 `docs/s6-evidence/mouse-polling-experiment.md` |
+| 代码交付 | `electron/main/adapters/atk/compx-mouse-protocol.ts`、`compx-mouse-adapter.ts`、`compx-mouse-transport.ts`；`tests/compx-mouse-protocol.test.ts`（固定向量 13 项）；`pnpm s6:mouse-probe` 只读 CLI；`--s6-mouse-verify=<hz> --confirm-write` 受控 E4 入口（显式二次确认、写后回读+重开+恢复原值） |
+| 证据门禁 | `PROTOCOL_EVIDENCE` 中 `atk.mouse-liekong-z1` / `atk.aero-rs7-rgb` 从 `missing` 升到 `intake`（有来源+向量）；`status!=='verified'` → 两型号 `writeAllowed` 仍为 **false** |
+| 实机只读探测 | 通过 node-hid 打开 COMPX 协议接口 usagePage 0xFF02 / usage 2（MI_01 Col05，Input/Output=17；注意 0xFF04 Col06 仅 Feature=8）；实测 `GetWirelessMouseOnline` → `online=false, rfId=3c 92 22`；`GetDongleVersion` → status=1 Fail；`GetMouseCIDMID` / `GetMouseVersion` / `GetEEPROM(0,10)` → 超时（鼠标休眠/离线，RF 无回包） |
+| 边界 | 本产品只发送过只读 Get* 查询（与 HUB 周期查询同族）；未发送任何 SetEEPROM/SetCurrentConfig/灯光 SET；`writeAllowed=false` 未改；未改厂商程序 |
+| 当前阻塞 | **E3/E4 需要无线鼠标在线/唤醒**（当前 `GetWirelessMouseOnline.status=0`，EEPROM 查询无响应）；这是物理条件，不是协议缺失 |
+| 门禁 | typecheck / lint / build 通过；`pnpm test` **51/51**（原 38 + 13 COMPX 固定向量/适配器单测） |
+| 下一步 | 负责人唤醒/打开鼠标（或确认鼠标电源/连接）后：先跑只读 `pnpm s6:mouse-probe` 得到配置块；再执行受控 `--s6-mouse-verify=<hz> --confirm-write` 完成写入→回读→重开→恢复原值；记录 HARDWARE-TEST-LOG 后更新能力 `verified` 与证据 `verified`（才允许 writeAllowed=true） |

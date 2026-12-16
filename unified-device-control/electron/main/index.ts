@@ -11,12 +11,19 @@ import { enumerateHidRecords } from './hid/records'
 import { InterfaceLockManager } from './device/locks'
 import { IdentitySelectionStore } from './identity/selection-store'
 import { IdentityService } from './identity/service'
+import { CompxMouseAdapter } from './adapters/atk/compx-mouse-adapter'
+import { CompxMouseHidTransport } from './adapters/atk/compx-mouse-transport'
+import { COMPX_REPORT_RATE_OPTIONS, reportRateToCode } from './adapters/atk/compx-mouse-protocol'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
 const isCaptureMode = process.argv.includes('--capture')
 const isDiscoverMode = process.argv.includes('--hid-discover')
 const isIdentityMode = process.argv.includes('--identity-map')
+const isS6MouseProbeMode = process.argv.includes('--s6-mouse-probe')
+const s6MouseVerifyArg = process.argv.find((item) => item.startsWith('--s6-mouse-verify='))
+const isS6MouseVerifyMode = s6MouseVerifyArg !== undefined
+const isConfirmWrite = process.argv.includes('--confirm-write')
 let activeHid: HidWatcher | null = null
 
 function readArg(name: string): string | undefined {
@@ -114,6 +121,123 @@ async function runEnumerateMode(): Promise<void> {
   app.quit()
 }
 
+function describeError(error: unknown): { name: string; code?: string; message: string } {
+  if (error instanceof Error) {
+    const code = (error as Error & { code?: unknown }).code
+    return { name: error.name, ...(typeof code === 'string' ? { code } : {}), message: error.message }
+  }
+  return { name: 'Error', message: String(error) }
+}
+
+async function probeStep<T>(fn: () => Promise<T>): Promise<{ ok: true; data: T } | { ok: false; error: ReturnType<typeof describeError> }> {
+  try {
+    return { ok: true, data: await fn() }
+  } catch (error) {
+    return { ok: false, error: describeError(error) }
+  }
+}
+
+/**
+ * S6 鼠标只读探测：只发送 Get* 查询命令（与 HUB 自身周期查询同族），不发送 SetEEPROM/SetCurrentConfig。
+ * 全程只跑在 Main CLI 模式，不改变 IPC/安全边界。
+ */
+async function runS6MouseProbeMode(): Promise<void> {
+  let transport: CompxMouseHidTransport | null = null
+  try {
+    transport = await CompxMouseHidTransport.openDefault()
+    const adapter = new CompxMouseAdapter(transport)
+    const result = {
+      readOnly: true,
+      wirelessOnline: await probeStep(() => adapter.readWirelessOnline()),
+      dongleVersion: await probeStep(() => adapter.readDongleVersion()),
+      mouseCidMid: await probeStep(() => adapter.readMouseCidMid()),
+      mouseVersion: await probeStep(() => adapter.readMouseVersion()),
+      configBlock: await probeStep(() => adapter.readConfigBlock()),
+    }
+    process.stdout.write(`S6_MOUSE_PROBE=${JSON.stringify(result, null, 2)}\n`)
+  } catch (error) {
+    process.stdout.write(`S6_MOUSE_PROBE_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    process.exitCode = 2
+  } finally {
+    await transport?.close()
+  }
+  app.quit()
+}
+
+/**
+ * S6 受控写入/回读/重连续验证（显式 --s6-mouse-verify=<hz> --confirm-write 才允许）：
+ * 仅修改 EEPROM 地址 0 的 reportRate 字段并保留其余字段；验证后恢复原值。
+ */
+async function runS6MouseVerifyMode(): Promise<void> {
+  const targetRaw = s6MouseVerifyArg?.slice('--s6-mouse-verify='.length) ?? ''
+  const target = Number(targetRaw)
+  if (!isConfirmWrite) {
+    process.stdout.write('S6_MOUSE_VERIFY_REFUSED=需要显式追加 --confirm-write\n')
+    process.exitCode = 2
+    app.quit()
+    return
+  }
+  try {
+    reportRateToCode(target)
+  } catch (error) {
+    process.stdout.write(`S6_MOUSE_VERIFY_REFUSED=${JSON.stringify({ allowed: COMPX_REPORT_RATE_OPTIONS, error: describeError(error) })}\n`)
+    process.exitCode = 2
+    app.quit()
+    return
+  }
+  let transport: CompxMouseHidTransport | null = null
+  try {
+    transport = await CompxMouseHidTransport.openDefault()
+    const adapter = new CompxMouseAdapter(transport)
+    const initial = await probeStep(() => adapter.readConfigBlock())
+    if (!initial.ok) {
+      process.stdout.write(`S6_MOUSE_VERIFY=NOT_READY\n${JSON.stringify({ initial }, null, 2)}\n`)
+      process.exitCode = 1
+      return
+    }
+    const before = initial.data
+    const write = await probeStep(() => adapter.writePollingRate(target))
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const afterWrite = await probeStep(() => adapter.readConfigBlock())
+    await transport.close()
+    await transport.open()
+    const afterReconnect = await probeStep(() => adapter.readConfigBlock())
+    let restore: { ok: boolean; [key: string]: unknown } | undefined
+    if (afterWrite.ok && afterWrite.data.reportRate === target) {
+      const restoreWrite = await probeStep(() => adapter.writePollingRate(before.reportRate))
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      const afterRestore = await probeStep(() => adapter.readConfigBlock())
+      restore = { ok: restoreWrite.ok && afterRestore.ok, restoreWrite, afterRestore }
+    }
+    const verified =
+      write.ok &&
+      afterWrite.ok &&
+      afterWrite.data.reportRate === target &&
+      afterReconnect.ok &&
+      afterReconnect.data.reportRate === target &&
+      (restore === undefined || restore.ok === true)
+    const result = {
+      device: 'ATK 烈空 Z1 / ATK Mouse 8K Dongle (VID 0x373B / PID 0x101B)',
+      target,
+      before,
+      targetCode: reportRateToCode(target),
+      write,
+      afterWrite,
+      afterReconnect,
+      restore,
+      verified,
+    }
+    process.stdout.write(`S6_MOUSE_VERIFY=${JSON.stringify(result, null, 2)}\n`)
+    if (!verified) process.exitCode = 1
+  } catch (error) {
+    process.stdout.write(`S6_MOUSE_VERIFY_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    process.exitCode = 2
+  } finally {
+    await transport?.close()
+  }
+  app.quit()
+}
+
 async function runCaptureMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
@@ -169,6 +293,14 @@ void app.whenReady().then(async () => {
   }
   if (isIdentityMode) {
     await runIdentityMode()
+    return
+  }
+  if (isS6MouseProbeMode) {
+    await runS6MouseProbeMode()
+    return
+  }
+  if (isS6MouseVerifyMode) {
+    await runS6MouseVerifyMode()
     return
   }
   if (isCaptureMode) {

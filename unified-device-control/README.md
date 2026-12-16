@@ -1,0 +1,69 @@
+# unified-device-control
+
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0 骨架 + S1 Design System + S2 高保真 Mock UI**。
+
+## 页面
+
+设备首页 · 鼠标控制 · 磁轴键盘 · 配置中心 · 设备库 · 官方 Hub · 设置与诊断（浅/深双主题）。
+
+> Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**；唯一真实数据是只读 HID 枚举。
+
+## 结构
+
+```
+electron/main/        主进程：IPC、只读诊断、窗口控制、截图模式
+electron/preload/     最小 typed API（window.deviceAPI）
+electron/shared/      Zod 契约与 IPC 信道
+src/renderer/src/
+  app/                壳层（标题栏 44px、侧栏 232px、路由）
+  pages/              7 个页面 + 键盘布局
+  components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
+  design-system/      主题 Provider
+  state/              Mock 状态仓
+  data/               Mock 数据
+  styles/             语义 token + 全局样式
+docs/                 STATUS / S0 计划 / S1 设计系统 / S2 Mock UI / 硬件日志 / 截图
+```
+
+## 命令
+
+```bash
+pnpm install
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm smoke                 # Electron 启动自检
+pnpm hid:enum-node         # Node 运行时只读枚举
+pnpm hid:enum-electron     # Electron 运行时只读枚举
+pnpm capture               # 截图到 docs/screenshots（1280×800 全页）
+electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
+```
+
+## 远端同步（GitHub）
+
+- 远端：`git@github.com:MrLongK/unified-device-control.git`（`origin`，公开仓库，默认分支 `main`）
+- 认证：SSH 专用密钥 `%USERPROFILE%\.ssh\id_ed25519_github`（ed25519，指纹 `SHA256:XR2601zX0/TnedzRmmzlxzOwzhrq6fvGwjiezqazhsg`），`~/.ssh/config` 固定 `IdentityFile` + `IdentitiesOnly yes`；仓库级 `core.sshCommand` 指向 `E:/Pro/Git/usr/bin/ssh.exe`
+- 首次推送验收（2026-12-16）：远端 `refs/heads/main` = 本地 HEAD = `d6c44c0ee680e0c8288f6de0dbe36aa36ef2805f`，`git status -sb` 为 `## main...origin/main`
+- 日常同步：
+
+```bash
+E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" add -A
+E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" commit -m "<说明>"
+E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
+```
+
+- 不会推送的内容：`_toolchain/`（pnpm store/electron 缓存）、`node_modules/`、`out/` 构建产物（均由 .gitignore 拦截，已用 `git check-ignore` 核实）。
+
+## 本机环境注意事项
+
+1. **必须先 `unset ELECTRON_RUN_AS_NODE`**，否则 electron 以纯 Node 运行（`require('electron').app` 为 undefined）。
+2. Node 不在系统 PATH：运行 pnpm 脚本前把 DSH 运行时 `node/bin` 加入 PATH，否则依赖 postinstall 找不到 `node`。
+3. pnpm 11 设置只读 `pnpm-workspace.yaml`（`allowBuilds`、`storeDir`）；store 固定在工作区 `_toolchain/pnpm-store`。
+4. electron 二进制从 npmmirror 镜像下载（GitHub 直连本机不可用）。
+5. 无 MSVC：node-hid 3.x 使用 N-API 预编译产物；源码编译原生模块需先装构建工具。
+6. 本地 Git：`E:\Pro\Git\cmd\git.exe`（PortableGit 2.56.1.windows.2，sha256 与官方 release 一致）。
+
+## 安全边界
+
+- 只枚举，不打开接口，不发送 Feature/Output Report，不做探测性写入。
+- 未验证型号不进入写入路径；写入后必须回读确认。
+- Renderer 只能通过 `window.deviceAPI` 固定方法通信，契约由 Zod(strict) 校验；Renderer 禁止 import electron/node-hid/Node API（ESLint 强制）。
+- 官方 Hub 为隔离回退链路，S8 前仅展示入口，不加载远程页面。

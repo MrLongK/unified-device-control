@@ -1,0 +1,15 @@
+packages:
+  - '.'
+
+storeDir: E:/Data/DSH-Work/Workspace-KM Hub/_toolchain/pnpm-store
+
+allowBuilds:
+  electron: true
+  esbuild: true
+  node-hid: true
+
+minimumReleaseAgeExclude:
+  - framer-motion@15.0.3
+  - lucide-react@1.93.0
+  - motion-dom@15.0.3
+  - motion@15.0.3

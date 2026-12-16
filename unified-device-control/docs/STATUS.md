@@ -90,3 +90,12 @@
 | 证据门禁 | 新增 `identity/evidence.ts`；真实型号 `status='missing'` → 身份结果 `writeAllowed=false` |
 | 实测 | `pnpm identity:map`：烈空 Z1 识别成功且 `writeAllowed=false`；其余 unknown/identified 同为只读 |
 | S6 状态 | **阻塞**：缺固件/连接方式/协议文档或可审计抓包；在拿到前不进入真实读写 |
+## S6 证据获取调查（2026-12-16）
+
+| 项 | 结论 |
+| --- | --- |
+| 内核 USB 抓包 | 不可行：非管理员，USBPcap/Npcap/ETW 均需管理员 |
+| 官方网页 Hub | 非 WebHID 客户端（公开 JS 0 命中），依赖厂商桌面壳 IPC |
+| 厂商 ATK HUB | 已安装 Electron 应用；只读解包确认 HID I/O 在 worker（node-hid/usb），协议逻辑在 main bundle |
+| 当前状态 | **S6 阻塞**：需负责人授权对厂商专有实现取证（A/B/C 三选一），未发送任何真实报文 |
+| 证据位置 | 本地 `tools/atk-probe/`（解包与公开 CDN JS，仅本地，未推送） |

@@ -35,3 +35,31 @@
 2. 只读实现并与原厂 UI 数值对照。
 3. 最小写入（可恢复），写入后回读目标值；必要时断连/重连验证。
 4. 记录到 `docs/HARDWARE-TEST-LOG.md`，状态才可从 `writable` 升到 `readback_verified`。
+
+## 5. 证据获取可行性调查（2026-12-16，实测）
+
+用户授权我自行安装工具获取证据。调查结果：
+
+| 途径 | 实测结论 |
+| --- | --- |
+| 内核级 USB 抓包（USBPcap + Wireshark） | **不可行**：当前会话非管理员（`net session` 失败、无 SeLoadDriverPrivilege），USBPcap 驱动与 Npcap 安装均需管理员；无法在无授权弹窗环境下完成 |
+| Windows 内置 USB ETW | **不可行**：启动内核 ETW 会话需管理员 |
+| 官方网页 Hub（hub.atk.pro）WebHID | **不适用**：抓取其公开 JS（`index-CAQSEL5o.js` 1.28MB、`vendor-CZquTPFW.js` 2.12MB）后检索 `navigator.hid / sendReport / HIDDevice` **0 命中**；页面通过 `ipcrenderer-util` 检测 Electron 环境并走厂商桌面壳 IPC，网页环境本身不直连 HID |
+| 本机厂商软件 ATK HUB（Electron） | 已安装：`E:\Apps\ATK HUB`（ATK HUB.exe 186MB，`resources/app.asar` 46MB、`resources/main/app.asar` 65MB、`resources/service/atk-hub-service.exe` 563KB）。只读解包 `app.asar`（3630 条目，用 header 内 SHA256 校验数据起点通过）确认：设备通信在 `dist-electron/threads/HidDevice.worker.js`（依赖 `node-hid` + `usb`，**在工作线程内完成 HID I/O**），协议逻辑位于 `dist-electron/main/index.js`（含 `sendFeatureReport/getFeatureReport`、`command(61)`、`writeConfig`、VID 14139 与 usagePage 65376 等片段） |
+| 对厂商桌面端动态取证（`--inspect` 注入/patch node-hid） | **技术上可能但未执行**：协议在 worker 线程，需改写/调试厂商进程；属对第三方软件的侵入式取证 |
+
+## 6. 阻塞点：需要负责人授权（合同 §12.1）
+
+合同要求：协议来源须为官方资料、可审计抓包或受控对比实验，并且「第三方代码许可证/厂商素材授权不明确时必须停止并询问」。当前：
+
+1. 无管理员权限 → 无法产生内核级抓包；
+2. 网页 Hub 不是 WebHID 客户端 → 无可注入的公开协议面；
+3. 唯一可得的协议事实来源是**厂商桌面软件的专有实现**（静态反编译或动态打补丁）。
+
+因此 S6 停在只读，未向任何真实设备发送报文。请在以下选项中给出授权：
+
+- **A**：授权我对本机已安装的 ATK HUB 做只读静态分析（不修改、不运行篡改版本），并允许以厂商自身 UI 做受控对比实验；产出以文件路径 + sha256 + 代码片段为证据，先解析器/向量、后最小可恢复写入。
+- **B**：提供官方协议文档/可审计抓包（或在有管理员权限的会话中装 USBPcap 抓一次）。
+- **C**：暂缓 S6，保持只读现状。
+
+> 说明：无论哪种选项，都不会改变「未知设备不写入、写入必须回读、不可逆操作不做」的边界。

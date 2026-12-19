@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S6-R1 真实能力验证完成 + 界面简洁化**（ATK RS7 RGB 回报率真实读取/写入并接入设备详情；全站按《UI 简洁性与文案规范》移除实现说明与重复文案，诊断/演示控制收敛到「诊断」页）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口 |
-| 更新时间 | 2026-12-19（S6-R1 + UI 简洁化） |
-| 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write`/`keyboard:lighting-read` IPC 与设备详情页“回报率”“灯光”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`。随后整理全部页面文案与信息层级：去掉实现细节、证据与长说明，状态改为短标签，原「设置与诊断」拆为「设置」+「诊断」；`pnpm test` **98/98**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`ui:routes-smoke`（9 页逐页加载，0 控制台错误）、`hid:discover` 通过；鼠标 Z1 仍休眠离线；详见 `docs/s6-evidence/keyboard-hid-lighting-protocol.md` §7 |
-| 下一阶段 | 鼠标 Z1 唤醒后按既有受控入口做 E3/E4；之后进入配置档案/自动保存/同步状态、适配器体系、资源中心与平台基础能力（托盘/自启动/多语言） |
+| 当前阶段 | **C1 配置档案完成 + S6-R1 真实能力验证 + 界面简洁化**（RS7 回报率真实读写；每设备配置档案、修改即自动保存并自动写入、同步状态、自动/定期备份与恢复、导入导出；诊断/演示控制收敛到「诊断」页）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口 |
+| 更新时间 | 2026-12-19（S6-R1 + UI 简洁化 + C1 配置档案） |
+| 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write`/`keyboard:lighting-read` IPC 与设备详情页“回报率”“灯光”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`。随后整理全部页面文案与信息层级：去掉实现细节、证据与长说明，状态改为短标签，原「设置与诊断」拆为「设置」+「诊断」；`pnpm test` **98/98**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`ui:routes-smoke`（9 页逐页加载，0 控制台错误）、`hid:discover` 通过；鼠标 Z1 仍休眠离线。随后完成 C1 配置档案：`ProfileStore`（本地 JSON + 备份）、`ProfileService`（自动保存/自动写入/同步状态/重连补同步/导入导出/恢复）、`profile:*` IPC 与 preload、真实「配置中心」页、设备详情回报率“选择即保存并写入”；`pnpm test` **114/114**（18 文件），`profile:smoke` 真实设备通过（1000→2000→回读→1000，备份 2 份），`ui:routes-smoke` 9 页通过；详见 `docs/C1-PROFILES.md` |
+| 下一阶段 | 前台应用/游戏自动切换配置（需前台窗口监测与关联管理）；鼠标 Z1 唤醒后 E3/E4；适配器体系、资源中心与平台基础能力（托盘/自启动/多语言） |
 
 ## 各阶段实测结果
 
@@ -220,6 +220,15 @@
 | 测试/门禁 | `pnpm test` **79/79**（14 文件）；typecheck / lint / build / smoke 通过；`pnpm hub:open-smoke` 独立窗口 ok=true（loading→ready→idle）；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown，全部 `writeAllowed=false` |
 | 截图 | 修改前（嵌入错误方案）`tools/ui-recon/kmhub-atk-final.png`；修改后自绘主界面 `tools/ui-recon/kmhub-own-main.png`、展开侧栏 `kmhub-own-expanded.png`、独立 Hub 入口 `kmhub-own-hub.png`、独立官方窗口 `kmhub-own-hub-window.png`、设备详情 `kmhub-own-detail.png`（本地） |
 | 边界 | 未修改 S6 HID 协议；`writeAllowed=false` 未改；未做 ATK 桌面客户端自动拉起（未确认安全启动契约）；原厂 Hub 仍由官方页面负责参数写入；旧嵌入文档 `docs/ATK-UI-REFACTOR.md` 已标注历史 |
+
+## C1 配置档案、自动保存与同步（2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | `electron/main/profile/{capabilities,store,service}.ts`、`profile:*` IPC/preload、真实「配置中心」页（档案卡片 + 备份设置/列表 + 恢复确认 + 重命名/删除弹窗）、设备详情回报率“选择档位即自动保存并写入”与同步状态；文档 `docs/C1-PROFILES.md` |
+| 行为 | 每设备独立档案；默认配置唯一；新建/重命名/复制/删除/设为默认/切换；修改后自动保存并自动写入已验证能力（回读为准）；失败标记同步失败可重试；未连接保存为等待同步，重连自动写入；更改时/定期备份（默认保留 7 份可调）、恢复前自动备份、恢复后自动回写；导入导出校验格式/版本/型号/能力/取值；型号不匹配或未验证能力拒绝 |
+| 实测 | `pnpm test` **114/114**（18 文件，含 profile-store 8 / profile-service 10）；`pnpm profile:smoke` 真实设备：1000→2000（自动保存+写入+回读 2000，`已应用到设备`）→1000（回读 1000）；活动配置 `applied`；设备回读 1000；备份 2 份；`keyboard:ui-smoke` 通过；`ui:routes-smoke` 9 页通过 0 控制台错误；截图 `tools/c1-shots`（本地） |
+| 未包含 | 前台应用/游戏自动切换配置；鼠标 Z1 仍离线未验证；仅 RS7 回报率进入档案（未验证能力不进入）；批量导入/单配置恢复未做 |
 
 ## UI 简洁化与文案规范落地（2026-12-19）
 

@@ -2,13 +2,13 @@
 
 > 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
-跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；KM Hub 自绘 ATK 风格主界面与独立原厂 Hub 入口完成（已撤销 Web 嵌入主界面方案）**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[UI 纠偏说明](docs/ATK-UI-OWN-MAIN.md)、[历史重构记录](docs/ATK-UI-REFACTOR.md)）。2026-12-19 负责人选择选项 B：恢复“自研统一控制”主线，S6 解冻；**S6-R1 完成首个真实设备能力验证：ATK RS7 RGB 回报率（读取→写入→回读→重开接口重读→恢复原值，E3/E4 通过）并接入设备详情页；灯光状态可只读查看**。原厂 Hub 独立窗口保留为补充/回退入口（见 [docs/S6-R1-PLAN.md](docs/S6-R1-PLAN.md)、[docs/STATUS-REPORT-2026-12-19.md](docs/STATUS-REPORT-2026-12-19.md)、[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)、[证据 §7](docs/s6-evidence/keyboard-hid-lighting-protocol.md)）。同期按《UI 简洁性与文案规范》完成界面整理：只展示设备、功能、数值与状态；实现细节移入「诊断」页。
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；KM Hub 自绘 ATK 风格主界面与独立原厂 Hub 入口完成（已撤销 Web 嵌入主界面方案）**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[UI 纠偏说明](docs/ATK-UI-OWN-MAIN.md)、[历史重构记录](docs/ATK-UI-REFACTOR.md)）。2026-12-19 负责人选择选项 B：恢复“自研统一控制”主线，S6 解冻；**S6-R1 完成首个真实设备能力验证：ATK RS7 RGB 回报率（读取→写入→回读→重开接口重读→恢复原值，E3/E4 通过）并接入设备详情页；灯光状态可只读查看**。原厂 Hub 独立窗口保留为补充/回退入口（见 [docs/S6-R1-PLAN.md](docs/S6-R1-PLAN.md)、[docs/STATUS-REPORT-2026-12-19.md](docs/STATUS-REPORT-2026-12-19.md)、[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)、[证据 §7](docs/s6-evidence/keyboard-hid-lighting-protocol.md)）。同期按《UI 简洁性与文案规范》完成界面整理：只展示设备、功能、数值与状态；实现细节移入「诊断」页。**C1 配置档案完成**：每设备独立配置、修改即自动保存并自动写入已验证能力、同步状态、自动/定期备份与恢复、导入导出（见 [docs/C1-PROFILES.md](docs/C1-PROFILES.md)）。
 
 ## 页面
 
-设备（KM Hub 自绘主界面：鼠标 / 键盘卡片与设备详情）· 设备库 · 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘 / 配置中心，展开侧栏后可见）· 设置 · 诊断。
+设备（KM Hub 自绘主界面：鼠标 / 键盘卡片与设备详情）· 配置中心（每设备配置档案与备份）· 设备库 · 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘，展开侧栏后可见）· 设置 · 诊断。
 
-> 主界面完全由 KM Hub 自己的 React 组件绘制：设备名、产品图与品牌 Logo 来自官方资源，连接状态来自 KM Hub 自己的 HID 发现；原厂 Hub 通过独立隔离窗口打开，不占用主界面。功能演示页为虚构示例（页面标注“演示数据”），**不构成任何真实型号的支持或能力声明**；实现与诊断信息集中在「诊断」页。
+> 主界面完全由 KM Hub 自己的 React 组件绘制：设备名、产品图与品牌 Logo 来自官方资源，连接状态来自 KM Hub 自己的 HID 发现；原厂 Hub 通过独立隔离窗口打开，不占用主界面。配置中心与设备详情为真实设备数据（仅已验证能力）；功能演示页为虚构示例（页面标注“演示数据”），**不构成任何真实型号的支持或能力声明**；实现与诊断信息集中在「诊断」页。
 
 ## 结构
 
@@ -25,7 +25,7 @@ src/renderer/src/
   state/              DeviceStore（演示数据）+ HubStore（Hub 状态广播、键鼠展示、设备切换）
   data/               演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / S6-R1-PLAN / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
+docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / S6-R1-PLAN / C1-PROFILES / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
 ```
 
 ## 命令
@@ -43,6 +43,7 @@ electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
 pnpm s6:keyboard-probe    # S6-R1：RS7 键盘只读探测（GET 回报率/灯光）
 pnpm keyboard:ui-smoke    # S6-R1：RS7 回报率界面回归（真实读取，不写入）
 pnpm ui:routes-smoke      # 全页面回归：逐页加载并检查标题，收集控制台错误
+pnpm profile:smoke        # C1：配置档案自动保存+自动写入+回读（真实设备，写入 2000→恢复 1000）
 electron . --s6-keyboard-verify=2000 --confirm-write  # S6-R1：受控回报率写入验证（写→回读→重开→恢复）
 ```
 
@@ -91,3 +92,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |
 | S6 真实设备协议研究 | **S6-R1 完成**（2026-12-19 选项 B 解冻）：ATK RS7 RGB 回报率 E3/E4 通过并接入应用；鼠标 Z1 待唤醒；未验证能力保持只读 |
 | S7 统一入口 + 原厂 Hub | 完成（S7-A 冻结 / S7-B 验证 `embed.state=verified` / S7-C 界面接入 / S7-D 注册表与契约 / S7-E 回归验收；文档见 `docs/S7-*.md`） |
+| C1 配置档案与同步 | 完成（每设备档案、自动保存/自动写入、同步状态、备份/恢复、导入导出；未含前台应用自动切换；见 `docs/C1-PROFILES.md`） |

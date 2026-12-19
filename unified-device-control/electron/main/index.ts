@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
-import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState } from './ipc'
+import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 import { CapabilityService } from './capability/service'
 import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
@@ -32,6 +32,8 @@ import { HubAssetService } from './hub/asset-service'
 import { DevicePresenceStore } from './hub/presence-store'
 import { HubShowcaseService } from './hub/showcase'
 import { KeyboardControlService } from './control/keyboard-control'
+import { ProfileService } from './profile/service'
+import { ProfileStore } from './profile/store'
 import { MODEL_RULES } from './identity/rules'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
@@ -47,10 +49,12 @@ const s6KeyboardVerifyArg = process.argv.find((item) => item.startsWith('--s6-ke
 const isS6KeyboardVerifyMode = s6KeyboardVerifyArg !== undefined
 const isKeyboardUiSmokeMode = process.argv.includes('--keyboard-ui-smoke')
 const isUiRoutesSmokeMode = process.argv.includes('--ui-routes-smoke')
+const isProfileSmokeMode = process.argv.includes('--profile-smoke')
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
 const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
 let activeHid: HidWatcher | null = null
+let activeProfiles: ProfileService | null = null
 
 function readArg(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -75,6 +79,7 @@ function createRuntime(): {
   hub: HubController
   showcase: HubShowcaseService
   keyboard: KeyboardControlService
+  profiles: ProfileService
 } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
@@ -82,9 +87,25 @@ function createRuntime(): {
   const registry = new DeviceRegistry()
   const locks = new InterfaceLockManager()
   const service = new CapabilityService(registry, transport, broadcastDeviceEvent)
-  const hid = new HidWatcher(() => enumerateHidRecords(), broadcastHidChanged, 4000, () => locks.states())
+  let profileService: ProfileService | null = null
+  const hid = new HidWatcher(
+    () => enumerateHidRecords(),
+    (event) => {
+      broadcastHidChanged(event)
+      if (event.reason === 'added' && profileService) void profileService.syncOnReconnect(event.deviceKeys)
+    },
+    4000,
+    () => locks.states(),
+  )
   const identity = new IdentityService(hid, new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json')))
   const keyboard = new KeyboardControlService(identity)
+  const profiles = new ProfileService({
+    store: new ProfileStore(app.getPath('userData')),
+    identity,
+    keyboard,
+    emit: broadcastProfileChanged,
+  })
+  profileService = profiles
   const hub = new HubController()
   hub.onStateChange(broadcastHubState)
   const showcase = new HubShowcaseService({
@@ -95,7 +116,7 @@ function createRuntime(): {
     assets: new HubAssetService(),
     presence: new DevicePresenceStore(join(app.getPath('userData'), 'device-presence.json')),
   })
-  return { service, hid, locks, identity, hub, showcase, keyboard }
+  return { service, hid, locks, identity, hub, showcase, keyboard, profiles }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -498,7 +519,7 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
     while (
       Date.now() < deadline &&
       (!state.hasSection ||
-        state.statusText.includes('正在从键盘读取') ||
+        (state.statusText !== '读取成功' && state.statusText !== '设备未连接') ||
         !state.hasLighting ||
         !state.lightingText.includes('读取成功'))
     ) {
@@ -592,6 +613,84 @@ async function runUiRoutesSmokeMode(): Promise<void> {
   const ok = results.every((item) => item.ok) && consoleErrors.length === 0 && results.length === expectations.length
   process.stdout.write(`UI_ROUTES_SMOKE=${JSON.stringify({ ok, results, consoleErrors }, null, 2)}\n`)
   if (!ok && exitCode === 0) exitCode = 1
+  app.exit(exitCode)
+}
+
+/**
+ * C1 配置档案回归 smoke：真实设备上验证「自动保存 → 自动写入 → 回读」，并恢复原值。
+ * 仅操作已验证能力（RS7 回报率）：设为另一档位，再设回原值；全程由配置服务自动执行。
+ */
+async function runProfileSmokeMode(): Promise<void> {
+  const runtime = createRuntime()
+  const deviceKey = 'hid:373b:1044:atk-rs7-rgb'
+  let exitCode = 0
+  try {
+    const initial = await runtime.profiles.snapshot()
+    const device = initial.devices.find((item) => item.deviceKey === deviceKey)
+    if (!device || !device.connected) {
+      process.stdout.write('PROFILE_SMOKE=NOT_CONNECTED\n')
+      app.exit(1)
+      return
+    }
+    const current = await runtime.keyboard.readReportRate(deviceKey)
+    const before = typeof current.value === 'number' ? current.value : 1000
+    const target = before === 2000 ? 1000 : 2000
+    const retain = initial.backupSettings.retain
+    const setForward = await runtime.profiles.setValue({
+      deviceKey,
+      capabilityId: 'keyboard.polling_rate',
+      value: target,
+    })
+    const forwardDevice = setForward.snapshot.devices.find((item) => item.deviceKey === deviceKey)
+    const forwardValue = forwardDevice?.profiles
+      .find((profile) => profile.isActive)
+      ?.values.find((value) => value.capabilityId === 'keyboard.polling_rate')
+    const setBack = await runtime.profiles.setValue({
+      deviceKey,
+      capabilityId: 'keyboard.polling_rate',
+      value: before,
+    })
+    const snapshot = setBack.snapshot
+    const finalDevice = snapshot.devices.find((item) => item.deviceKey === deviceKey)
+    const active = finalDevice?.profiles.find((profile) => profile.isActive)
+    const valueRecord = active?.values.find((value) => value.capabilityId === 'keyboard.polling_rate')
+    const readback = await runtime.keyboard.readReportRate(deviceKey)
+    const ok =
+      setForward.ok &&
+      setForward.result?.status === 'verified' &&
+      setForward.result.readbackValue === target &&
+      forwardValue?.value === target &&
+      forwardValue?.sync === 'applied' &&
+      setBack.ok &&
+      setBack.result?.status === 'verified' &&
+      setBack.result.readbackValue === before &&
+      active?.status === 'applied' &&
+      valueRecord?.value === before &&
+      valueRecord?.sync === 'applied' &&
+      typeof readback.value === 'number' &&
+      readback.value === before &&
+      snapshot.backups.length >= 2 &&
+      snapshot.backupSettings.retain === retain
+    process.stdout.write(`PROFILE_SMOKE=${JSON.stringify({
+      ok,
+      deviceKey,
+      before,
+      target,
+      setForward: { ok: setForward.ok, message: setForward.message, result: setForward.result },
+      setBack: { ok: setBack.ok, message: setBack.message, result: setBack.result },
+      forwardValue: forwardValue ? { value: forwardValue.value, sync: forwardValue.sync } : null,
+      activeStatus: active?.status ?? null,
+      valueRecord: valueRecord ? { value: valueRecord.value, sync: valueRecord.sync } : null,
+      deviceReadback: readback.value,
+      backups: snapshot.backups.length,
+      backupSettings: snapshot.backupSettings,
+    }, null, 2)}\n`)
+    if (!ok) exitCode = 1
+  } catch (error) {
+    process.stdout.write(`PROFILE_SMOKE_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    exitCode = 2
+  }
+  runtime.profiles.stop()
   app.exit(exitCode)
 }
 
@@ -767,6 +866,10 @@ void app.whenReady().then(async () => {
     await runUiRoutesSmokeMode()
     return
   }
+  if (isProfileSmokeMode) {
+    await runProfileSmokeMode()
+    return
+  }
   if (isHubProbeMode) {
     await runHubProbeMode()
     return
@@ -785,9 +888,11 @@ void app.whenReady().then(async () => {
   }
   const runtime = createRuntime()
   activeHid = runtime.hid
+  activeProfiles = runtime.profiles
   registerIpcHandlers(runtime)
   createWindow({ show: true })
-  void runtime.hid.start()
+  runtime.profiles.startPeriodicBackups()
+  void runtime.hid.start().then(() => runtime.profiles.syncAllConnected())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true })
   })
@@ -795,5 +900,6 @@ void app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   activeHid?.stop()
+  activeProfiles?.stop()
   if (process.platform !== 'darwin' && !isHubProbeMode) app.quit()
 })

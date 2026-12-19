@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   deviceChangedEventSchema,
   hidChangedEventSchema,
+  profileChangedEventSchema,
   hubViewStateSchema,
   IpcChannel,
   windowControlActionSchema,
@@ -22,6 +23,11 @@ import type {
   IdentityResult,
   KeyboardLightingState,
   MockScenario,
+  ProfileActionResult,
+  ProfileBackupSettings,
+  ProfileChangedEvent,
+  ProfileSetValueInput,
+  ProfilesSnapshot,
   ReadCapabilityInput,
   WriteAndVerifyResult,
   WriteCapabilityInput,
@@ -96,6 +102,42 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.keyboardRateWrite, input) as Promise<WriteAndVerifyResult>,
   readKeyboardLighting: (deviceKey: string): Promise<KeyboardLightingState> =>
     ipcRenderer.invoke(IpcChannel.keyboardLightingRead, { deviceKey }) as Promise<KeyboardLightingState>,
+  getProfilesSnapshot: (): Promise<ProfilesSnapshot> =>
+    ipcRenderer.invoke(IpcChannel.profileSnapshot) as Promise<ProfilesSnapshot>,
+  setProfileValue: (input: ProfileSetValueInput): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileSetValue, input) as Promise<ProfileActionResult>,
+  syncProfile: (deviceKey: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileSync, { deviceKey }) as Promise<ProfileActionResult>,
+  createProfile: (deviceKey: string, name: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileCreate, { deviceKey, name }) as Promise<ProfileActionResult>,
+  renameProfile: (deviceKey: string, profileId: string, name: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileRename, { deviceKey, profileId, name }) as Promise<ProfileActionResult>,
+  duplicateProfile: (deviceKey: string, profileId: string, name?: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileDuplicate, { deviceKey, profileId, ...(name ? { name } : {}) }) as Promise<ProfileActionResult>,
+  deleteProfile: (deviceKey: string, profileId: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileDelete, { deviceKey, profileId }) as Promise<ProfileActionResult>,
+  setDefaultProfile: (deviceKey: string, profileId: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileSetDefault, { deviceKey, profileId }) as Promise<ProfileActionResult>,
+  activateProfile: (deviceKey: string, profileId: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileActivate, { deviceKey, profileId }) as Promise<ProfileActionResult>,
+  importProfile: (deviceKey: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileImport, { deviceKey }) as Promise<ProfileActionResult>,
+  exportProfile: (deviceKey: string, profileId?: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileExport, { deviceKey, ...(profileId ? { profileId } : {}) }) as Promise<ProfileActionResult>,
+  restoreProfileBackup: (backupId: string): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileRestore, { backupId }) as Promise<ProfileActionResult>,
+  updateProfileBackupSettings: (patch: Partial<ProfileBackupSettings>): Promise<ProfileActionResult> =>
+    ipcRenderer.invoke(IpcChannel.profileBackupSettings, patch) as Promise<ProfileActionResult>,
+  onProfileChanged: (listener: (event: ProfileChangedEvent) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = profileChangedEventSchema.safeParse(payload)
+      if (parsed.success) listener(parsed.data)
+    }
+    ipcRenderer.on(IpcChannel.profileChangedEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.profileChangedEvent, handler)
+    }
+  },
   mock: {
     setScenario: (scenario: MockScenario): Promise<void> =>
       ipcRenderer.invoke(IpcChannel.mockSetScenario, scenario) as Promise<void>,

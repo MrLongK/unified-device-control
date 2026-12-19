@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
-import type { DeviceShowcaseItem, KeyboardLightingState, WriteAndVerifyResult } from '@shared/contracts'
+import type {
+  DeviceShowcaseItem,
+  KeyboardLightingState,
+  ProfileActionResult,
+  ProfilesSnapshot,
+} from '@shared/contracts'
 import type { RouteId } from '../app/routes'
 import { DeviceBrandLogo, DeviceProductVisual } from '../components/app/device-card'
 import { PageShell } from '../components/app/page-shell'
@@ -20,14 +25,15 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
 }
 
 const RS7_MODEL_ID = 'atk.aero-rs7-rgb'
+const RS7_DEVICE_KEY = 'hid:373b:1044:atk-rs7-rgb'
 const RATE_OPTIONS = [1000, 2000, 4000, 8000] as const
 
-type RatePhase = 'idle' | 'reading' | 'ready' | 'writing' | 'verified' | 'failed'
+type RatePhase = 'idle' | 'reading' | 'applying' | 'ready' | 'verified' | 'pending' | 'failed'
 
-/** ATK RS7 RGB：回报率读取/写入（写入后回读确认，失败时尝试恢复原值）。 */
+/** ATK RS7 RGB：选择档位后自动保存到当前配置并自动写入设备，回读确认；未连接时保存为待同步。 */
 function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.Element {
   const api = window.deviceAPI
-  const deviceKey = item.deviceKey
+  const deviceKey = item.deviceKey ?? RS7_DEVICE_KEY
   const connected = item.connection === 'connected'
   const [rate, setRate] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -35,74 +41,105 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
   const [message, setMessage] = useState('未读取')
   const [detail, setDetail] = useState<string | null>(null)
 
+  const activeValueOf = useCallback(
+    (snapshot: ProfilesSnapshot): { value: number | null; sync: string | null } => {
+      const device = snapshot.devices.find((entry) => entry.deviceKey === deviceKey)
+      const active = device?.profiles.find((profile) => profile.isActive)
+      const record = active?.values.find((value) => value.capabilityId === 'keyboard.polling_rate')
+      return {
+        value: record && typeof record.value === 'number' ? record.value : null,
+        sync: record?.sync ?? null,
+      }
+    },
+    [deviceKey],
+  )
+
   const load = useCallback(async (): Promise<void> => {
-    if (!connected || !deviceKey) {
-      setRate(null)
-      setSelected(null)
-      setPhase('idle')
-      setMessage('设备未连接')
-      setDetail(null)
-      return
-    }
     setPhase('reading')
     setMessage('读取中…')
     setDetail(null)
     try {
-      const value = await api.readKeyboardReportRate(deviceKey)
-      if (typeof value.value === 'number') {
-        setRate(value.value)
-        setSelected(value.value)
+      let snapshot = await api.getProfilesSnapshot()
+      let local = activeValueOf(snapshot)
+      let syncResult: ProfileActionResult | null = null
+      if (connected && (local.sync === 'pending' || local.sync === 'failed')) {
+        syncResult = await api.syncProfile(deviceKey)
+        if (syncResult) {
+          snapshot = syncResult.snapshot
+          local = activeValueOf(snapshot)
+        }
       }
-      setPhase('ready')
-      setMessage('读取成功')
+      if (connected) {
+        const readback = await api.readKeyboardReportRate(deviceKey)
+        if (typeof readback.value === 'number') {
+          setRate(readback.value)
+          setSelected(readback.value)
+        }
+      } else {
+        setRate(null)
+        setSelected(local.value)
+      }
+      if (syncResult && !syncResult.ok) {
+        setPhase('failed')
+        setMessage(syncResult.message)
+        setDetail(syncResult.result?.message ?? null)
+      } else if (!connected) {
+        setPhase(local.value !== null ? 'pending' : 'idle')
+        setMessage(local.value !== null ? '已保存，等待设备连接' : '设备未连接')
+      } else {
+        setPhase('ready')
+        setMessage('读取成功')
+      }
     } catch (error) {
       setRate(null)
       setPhase('failed')
       setMessage('读取失败，请重试')
       setDetail(error instanceof Error ? error.message : String(error))
     }
-  }, [api, connected, deviceKey])
+  }, [api, activeValueOf, connected, deviceKey])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  const apply = async (): Promise<void> => {
-    if (!deviceKey || selected === null || phase === 'writing' || phase === 'reading') return
-    setPhase('writing')
-    setMessage('写入中…')
+  useEffect(() => {
+    return api.onHidChanged(() => {
+      void load()
+    })
+  }, [api, load])
+
+  const select = async (hz: number): Promise<void> => {
+    if (phase === 'reading' || phase === 'applying') return
+    setSelected(hz)
+    setPhase('applying')
+    setMessage('同步中…')
     setDetail(null)
     try {
-      const result: WriteAndVerifyResult = await api.writeKeyboardReportRate({
+      const result = await api.setProfileValue({
         deviceKey,
         capabilityId: 'keyboard.polling_rate',
-        value: selected,
+        value: hz,
       })
-      if (typeof result.readbackValue === 'number') setRate(result.readbackValue)
-      if (result.status === 'verified') {
-        setPhase('verified')
-        setMessage('写入成功')
-        setDetail(result.message)
-      } else if (result.status === 'mismatch') {
-        setPhase('failed')
-        setMessage('回读不一致，已恢复原值')
-        setDetail(result.message)
+      if (typeof result.result?.readbackValue === 'number') setRate(result.result.readbackValue)
+      if (result.ok) {
+        if (connected) setRate(hz)
+        setPhase(connected ? 'verified' : 'pending')
+        setMessage(result.message)
+        setDetail(result.result?.message ?? null)
       } else {
         setPhase('failed')
-        setMessage(result.status === 'rejected' ? '无法写入' : '写入失败，请重试')
-        setDetail(result.message)
-        if (typeof result.beforeValue === 'number' && typeof result.readbackValue !== 'number') {
-          setRate(result.beforeValue)
-        }
+        setMessage(result.message)
+        setDetail(result.result?.message ?? null)
+        if (typeof result.result?.beforeValue === 'number') setRate(result.result.beforeValue)
       }
     } catch (error) {
       setPhase('failed')
-      setMessage('写入失败，请重试')
+      setMessage('同步失败，请重试')
       setDetail(error instanceof Error ? error.message : String(error))
     }
   }
 
-  const busy = phase === 'reading' || phase === 'writing'
+  const busy = phase === 'reading' || phase === 'applying'
 
   return (
     <SectionCard title="回报率" action={<Badge tone="success">写入已验证</Badge>}>
@@ -123,26 +160,16 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
             size="sm"
             variant={selected === hz ? 'primary' : 'secondary'}
             aria-pressed={selected === hz}
-            disabled={!connected || busy || rate === null}
-            onClick={() => setSelected(hz)}
+            disabled={busy}
+            onClick={() => {
+              void select(hz)
+            }}
           >
             {hz} Hz
           </Button>
         ))}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="primary"
-          disabled={!connected || busy || selected === null || rate === null || selected === rate}
-          title="写入设备并回读确认；失败时尝试恢复原值"
-          onClick={() => {
-            void apply()
-          }}
-        >
-          {phase === 'writing' ? '写入中…' : '写入并回读'}
-        </Button>
         <Button
           type="button"
           size="sm"
@@ -163,7 +190,9 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
             ? 'bg-danger-soft text-danger'
             : phase === 'verified'
               ? 'bg-success-soft text-success'
-              : 'bg-surface-2/70 text-ink-2'
+              : phase === 'pending'
+                ? 'bg-warning-soft text-warning'
+                : 'bg-surface-2/70 text-ink-2'
         }`}
       >
         {message}
@@ -344,8 +373,8 @@ export function DeviceDetailPage({
                   <ExternalLink className="size-3.5" aria-hidden />
                   {busy ? '打开中…' : '打开原厂 Hub'}
                 </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => onNavigate('library')}>
-                  设备库
+                <Button type="button" size="sm" variant="ghost" onClick={() => onNavigate('profiles')}>
+                  配置中心
                 </Button>
               </div>
             </SectionCard>

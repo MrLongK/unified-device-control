@@ -470,6 +470,159 @@ export const keyboardLightingStateSchema = z
 
 export type KeyboardLightingState = z.infer<typeof keyboardLightingStateSchema>
 
+/** ---------------- C1：配置档案契约 ---------------- */
+
+export const profileSyncStateSchema = z.enum(['local-only', 'pending', 'applied', 'failed'])
+export type ProfileSyncState = z.infer<typeof profileSyncStateSchema>
+
+export const profileStatusSchema = z.enum(['local-only', 'pending', 'syncing', 'applied', 'failed'])
+export type ProfileStatus = z.infer<typeof profileStatusSchema>
+
+export const profileValueSchema = z
+  .object({
+    capabilityId: capabilityIdSchema,
+    value: z.union([z.number(), z.boolean()]),
+    sync: profileSyncStateSchema,
+    updatedAt: z.string(),
+    appliedAt: z.string().optional(),
+    error: z.string().optional(),
+  })
+  .strict()
+
+export type ProfileValue = z.infer<typeof profileValueSchema>
+
+export const profileViewSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    isDefault: z.boolean(),
+    isActive: z.boolean(),
+    values: z.array(profileValueSchema),
+    status: profileStatusSchema,
+    updatedAt: z.string(),
+  })
+  .strict()
+
+export type ProfileView = z.infer<typeof profileViewSchema>
+
+export const profileCapabilitySchema = z
+  .object({
+    id: capabilityIdSchema,
+    label: z.string().min(1),
+    options: z.array(z.number()),
+    unit: z.enum(['dpi', 'hz', 'mm', 'level', 'none']),
+  })
+  .strict()
+
+export const profileDeviceSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    modelId: z.string().min(1),
+    displayName: z.string().min(1),
+    brand: z.string().min(1),
+    kind: z.enum(['mouse', 'keyboard']),
+    connected: z.boolean(),
+    capability: profileCapabilitySchema,
+    activeProfileId: z.string().min(1),
+    profiles: z.array(profileViewSchema),
+  })
+  .strict()
+
+export type ProfileDevice = z.infer<typeof profileDeviceSchema>
+
+export const profileBackupSettingsSchema = z
+  .object({
+    onChange: z.boolean(),
+    periodic: z.boolean(),
+    intervalMinutes: z.number().int().min(1).max(1440),
+    retain: z.number().int().min(1).max(50),
+  })
+  .strict()
+
+export type ProfileBackupSettings = z.infer<typeof profileBackupSettingsSchema>
+
+export const profileBackupEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    at: z.string(),
+    reason: z.enum(['change', 'periodic', 'manual', 'restore']),
+    profileCount: z.number().int().min(0),
+  })
+  .strict()
+
+export type ProfileBackupEntry = z.infer<typeof profileBackupEntrySchema>
+
+export const profilesSnapshotSchema = z
+  .object({
+    devices: z.array(profileDeviceSchema),
+    backupSettings: profileBackupSettingsSchema,
+    backups: z.array(profileBackupEntrySchema),
+  })
+  .strict()
+
+export type ProfilesSnapshot = z.infer<typeof profilesSnapshotSchema>
+
+export const profileSetValueInputSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    capabilityId: capabilityIdSchema,
+    value: z.union([z.number(), z.boolean()]),
+  })
+  .strict()
+
+export type ProfileSetValueInput = z.infer<typeof profileSetValueInputSchema>
+
+export const profileCreateInputSchema = z
+  .object({ deviceKey: z.string().min(1), name: z.string().min(1).max(40) })
+  .strict()
+
+export type ProfileCreateInput = z.infer<typeof profileCreateInputSchema>
+
+export const profileProfileInputSchema = z
+  .object({ deviceKey: z.string().min(1), profileId: z.string().min(1) })
+  .strict()
+
+export type ProfileProfileInput = z.infer<typeof profileProfileInputSchema>
+
+export const profileRenameInputSchema = profileProfileInputSchema
+  .extend({ name: z.string().min(1).max(40) })
+  .strict()
+
+export type ProfileRenameInput = z.infer<typeof profileRenameInputSchema>
+
+export const profileDuplicateInputSchema = profileProfileInputSchema
+  .extend({ name: z.string().min(1).max(40).optional() })
+  .strict()
+
+export type ProfileDuplicateInput = z.infer<typeof profileDuplicateInputSchema>
+
+export const profileExportInputSchema = z
+  .object({ deviceKey: z.string().min(1), profileId: z.string().min(1).optional() })
+  .strict()
+
+export type ProfileExportInput = z.infer<typeof profileExportInputSchema>
+
+export const profileRestoreInputSchema = z.object({ backupId: z.string().min(1) }).strict()
+
+export const profileBackupSettingsInputSchema = profileBackupSettingsSchema.partial().strict()
+
+export const profileActionResultSchema = z
+  .object({
+    ok: z.boolean(),
+    message: z.string(),
+    snapshot: profilesSnapshotSchema,
+    result: writeAndVerifyResultSchema.nullable(),
+  })
+  .strict()
+
+export type ProfileActionResult = z.infer<typeof profileActionResultSchema>
+
+export const profileChangedEventSchema = z
+  .object({ deviceKey: z.string().min(1), at: z.string() })
+  .strict()
+
+export type ProfileChangedEvent = z.infer<typeof profileChangedEventSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -499,6 +652,20 @@ export const IpcChannel = {
   keyboardRateRead: 'keyboard:rate-read',
   keyboardRateWrite: 'keyboard:rate-write',
   keyboardLightingRead: 'keyboard:lighting-read',
+  profileSnapshot: 'profile:snapshot',
+  profileSetValue: 'profile:set-value',
+  profileCreate: 'profile:create',
+  profileRename: 'profile:rename',
+  profileDuplicate: 'profile:duplicate',
+  profileDelete: 'profile:delete',
+  profileSetDefault: 'profile:set-default',
+  profileActivate: 'profile:activate',
+  profileSync: 'profile:sync',
+  profileImport: 'profile:import',
+  profileExport: 'profile:export',
+  profileRestore: 'profile:restore',
+  profileBackupSettings: 'profile:backup-settings',
+  profileChangedEvent: 'events:profile-changed',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

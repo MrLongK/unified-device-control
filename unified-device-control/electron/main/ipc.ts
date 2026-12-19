@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, dialog, ipcMain } from 'electron'
 import {
   appInfoSchema,
   capabilityValueSchema,
@@ -12,6 +13,17 @@ import {
   keyboardLightingStateSchema,
   IpcChannel,
   mockScenarioSchema,
+  profileActionResultSchema,
+  profileBackupSettingsInputSchema,
+  profileChangedEventSchema,
+  profileCreateInputSchema,
+  profileDuplicateInputSchema,
+  profileExportInputSchema,
+  profileProfileInputSchema,
+  profileRenameInputSchema,
+  profileRestoreInputSchema,
+  profileSetValueInputSchema,
+  profilesSnapshotSchema,
   readCapabilityInputSchema,
   setDeviceConnectedInputSchema,
   windowControlActionSchema,
@@ -21,6 +33,8 @@ import {
 import type { DeviceChangedEvent, HidChangedEvent, HubEntry, HubViewState } from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
 import type { KeyboardControlService } from './control/keyboard-control'
+import type { ProfileService } from './profile/service'
+import { ProfileError } from './profile/store'
 import type { HidWatcher } from './hid/watch'
 import type { IdentityService } from './identity/service'
 import type { HubController } from './hub/controller'
@@ -35,6 +49,7 @@ export interface IpcDependencies {
   hub: HubController
   showcase: HubShowcaseService
   keyboard: KeyboardControlService
+  profiles: ProfileService
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -50,6 +65,14 @@ export function broadcastHidChanged(event: HidChangedEvent): void {
   const payload = event
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IpcChannel.hidChangedEvent, payload)
+  }
+}
+
+/** 配置档案变化广播：界面据此刷新档案与同步状态。 */
+export function broadcastProfileChanged(deviceKey: string): void {
+  const payload = profileChangedEventSchema.parse({ deviceKey, at: new Date().toISOString() })
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.profileChangedEvent, payload)
   }
 }
 
@@ -186,5 +209,151 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     findRegisteredHub(hubId)
     dependencies.hub.close(hubId)
     return hubViewStateSchema.parse(dependencies.hub.getState())
+  })
+
+  /* ---------------- C1：配置档案 ---------------- */
+
+  ipcMain.handle(IpcChannel.profileSnapshot, async () =>
+    profilesSnapshotSchema.parse(await dependencies.profiles.snapshot()),
+  )
+
+  ipcMain.handle(IpcChannel.profileSetValue, async (_event, raw: unknown) => {
+    const input = profileSetValueInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.setValue(input))
+  })
+
+  ipcMain.handle(IpcChannel.profileSync, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.syncPending(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.profileCreate, async (_event, raw: unknown) => {
+    const input = profileCreateInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.create(input.deviceKey, input.name))
+  })
+
+  ipcMain.handle(IpcChannel.profileRename, async (_event, raw: unknown) => {
+    const input = profileRenameInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.rename(input.deviceKey, input.profileId, input.name))
+  })
+
+  ipcMain.handle(IpcChannel.profileDuplicate, async (_event, raw: unknown) => {
+    const input = profileDuplicateInputSchema.parse(raw)
+    return profileActionResultSchema.parse(
+      await dependencies.profiles.duplicate(input.deviceKey, input.profileId, input.name),
+    )
+  })
+
+  ipcMain.handle(IpcChannel.profileDelete, async (_event, raw: unknown) => {
+    const input = profileProfileInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.remove(input.deviceKey, input.profileId))
+  })
+
+  ipcMain.handle(IpcChannel.profileSetDefault, async (_event, raw: unknown) => {
+    const input = profileProfileInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.setDefault(input.deviceKey, input.profileId))
+  })
+
+  ipcMain.handle(IpcChannel.profileActivate, async (_event, raw: unknown) => {
+    const input = profileProfileInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.activate(input.deviceKey, input.profileId))
+  })
+
+  ipcMain.handle(IpcChannel.profileRestore, async (_event, raw: unknown) => {
+    const input = profileRestoreInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.restore(input.backupId))
+  })
+
+  ipcMain.handle(IpcChannel.profileBackupSettings, async (_event, raw: unknown) => {
+    const patch = profileBackupSettingsInputSchema.parse(raw)
+    return profileActionResultSchema.parse(await dependencies.profiles.updateBackupSettings(patch))
+  })
+
+  ipcMain.handle(IpcChannel.profileImport, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, {
+          title: '导入配置档案',
+          properties: ['openFile'],
+          filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
+        })
+      : await dialog.showOpenDialog({
+          title: '导入配置档案',
+          properties: ['openFile'],
+          filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
+        })
+    const filePath = picked.filePaths[0]
+    if (picked.canceled || !filePath) {
+      return profileActionResultSchema.parse({
+        ok: false,
+        message: '已取消',
+        snapshot: await dependencies.profiles.snapshot(),
+        result: null,
+      })
+    }
+    try {
+      const text = readFileSync(filePath, 'utf8')
+      return profileActionResultSchema.parse(await dependencies.profiles.importProfile(input.deviceKey, text))
+    } catch (error) {
+      const message = error instanceof ProfileError ? error.message : '无法读取所选文件'
+      return profileActionResultSchema.parse({
+        ok: false,
+        message,
+        snapshot: await dependencies.profiles.snapshot(),
+        result: null,
+      })
+    }
+  })
+
+  ipcMain.handle(IpcChannel.profileExport, async (_event, raw: unknown) => {
+    const input = profileExportInputSchema.parse(raw)
+    let payload: { text: string; fileName: string }
+    try {
+      payload = dependencies.profiles.exportProfileText(input)
+    } catch (error) {
+      return profileActionResultSchema.parse({
+        ok: false,
+        message: error instanceof Error ? error.message : '导出失败',
+        snapshot: await dependencies.profiles.snapshot(),
+        result: null,
+      })
+    }
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null
+    const chosen = parent
+      ? await dialog.showSaveDialog(parent, {
+          title: '导出配置档案',
+          defaultPath: payload.fileName,
+          filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
+        })
+      : await dialog.showSaveDialog({
+          title: '导出配置档案',
+          defaultPath: payload.fileName,
+          filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
+        })
+    if (chosen.canceled || !chosen.filePath) {
+      return profileActionResultSchema.parse({
+        ok: false,
+        message: '已取消',
+        snapshot: await dependencies.profiles.snapshot(),
+        result: null,
+      })
+    }
+    try {
+      writeFileSync(chosen.filePath, payload.text, 'utf8')
+    } catch {
+      return profileActionResultSchema.parse({
+        ok: false,
+        message: '写入文件失败',
+        snapshot: await dependencies.profiles.snapshot(),
+        result: null,
+      })
+    }
+    return profileActionResultSchema.parse({
+      ok: true,
+      message: '已导出配置',
+      snapshot: await dependencies.profiles.snapshot(),
+      result: null,
+    })
   })
 }

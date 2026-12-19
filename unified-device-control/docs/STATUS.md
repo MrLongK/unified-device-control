@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **ATK 风格 KM Hub 自绘主界面 + 独立原厂 Hub 窗口入口完成**（纠偏：已撤销 Web 嵌入主界面方案）；S7-A~E 已完成，S0–S5 保留，S6 冻结保留 |
-| 更新时间 | 2026-12-19 |
-| 阶段结论 | UI 纠偏完成：主界面恢复为 KM Hub 自己的 React 组件（深色 ATK 风格顶栏/默认收缩侧栏/设备主页与详情，真实官方资源 + HID 只读状态）；原厂 Hub 改为独立 BaseWindow 窗口入口，不再占据主工作区；实际运行验证侧栏、设备详情、Hub 入口页、独立 Hub 窗口打开/关闭；`pnpm test` **79/79**（14 文件，移除嵌入专用 controller 用例）、typecheck/lint/build/smoke、hub:open-smoke、hid:discover 与 identity:map 全部通过；S7 未确认项仍保留 |
-| 下一阶段 | 待负责人验收；S6 冻结保留，不主动扩展 |
+| 当前阶段 | **S6 解冻，恢复“自研统一控制”主线（负责人 2026-12-19 选项 B）**；S0–S5 保留；S7 原厂 Hub 隔离窗口保留为补充/回退入口；自绘主界面与独立 Hub 窗口已交付 |
+| 更新时间 | 2026-12-19（选项 B 方向决定） |
+| 阶段结论 | 负责人选择选项 B：恢复自研统一控制，S6 解冻，原厂 Hub 回归补充/回退定位。本次复跑：typecheck/lint/build/smoke 通过，`pnpm test` **79/79**（14 文件），`hid:discover` 6 设备/23 接口只读，`identity:map` 3 identified + 3 unknown 全部 `writeAllowed=false`，`s6:mouse-probe` 鼠标离线（online=false）；本次变更仅文档，无代码改动、无真实写入；详见 `docs/STATUS-REPORT-2026-12-19.md` |
+| 下一阶段 | 待负责人确认 `docs/S6-R1-PLAN.md`（键盘 RS7 回报率：协议模块 + 只读 E3 → 受控 E4）；鼠标 Z1 待唤醒后继续 |
 
 ## 各阶段实测结果
 
@@ -41,7 +41,7 @@
 | --- | --- |
 | 远端 | `git@github.com:MrLongK/unified-device-control.git`（origin / main，公开） |
 | 认证 | SSH ed25519（指纹 `SHA256:XR2601zX0/TnedzRmmzlxzOwzhrq6fvGwjiezqazhsg`） |
-| 当前 main | `900fb8ce3c6b52e8388dc1cc979683651a456332`（60 个文件，仅代码/配置/README/S1-S2-STATUS 文档） |
+| 当前 main | `ab3df7539a9212058acdc7c2f01f80bced64367c`（2026-12-19 实测；跟踪文件 119 个，公开内容以 `git ls-files` 为准） |
 | 不公开（仅本地） | 合同 docx、合同提取文本（`docs/reference`）、`docs/S0-PLAN.md`、`docs/HARDWARE-TEST-LOG.md`、`docs/screenshots`、`tools/` |
 | 完整历史归档 | 本地 tag `archive/full-2026-12-16`（= `1a9da57`，含 7 个提交，**不推送**） |
 | 历史重写 | 2026-12-16 用 `--force-with-lease` 重写 main；远端旧对象在 GitHub GC/缓存清理前可能仍可被直接 sha 访问，如需彻底不可见应转私有 |
@@ -220,3 +220,12 @@
 | 测试/门禁 | `pnpm test` **79/79**（14 文件）；typecheck / lint / build / smoke 通过；`pnpm hub:open-smoke` 独立窗口 ok=true（loading→ready→idle）；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown，全部 `writeAllowed=false` |
 | 截图 | 修改前（嵌入错误方案）`tools/ui-recon/kmhub-atk-final.png`；修改后自绘主界面 `tools/ui-recon/kmhub-own-main.png`、展开侧栏 `kmhub-own-expanded.png`、独立 Hub 入口 `kmhub-own-hub.png`、独立官方窗口 `kmhub-own-hub-window.png`、设备详情 `kmhub-own-detail.png`（本地） |
 | 边界 | 未修改 S6 HID 协议；`writeAllowed=false` 未改；未做 ATK 桌面客户端自动拉起（未确认安全启动契约）；原厂 Hub 仍由官方页面负责参数写入；旧嵌入文档 `docs/ATK-UI-REFACTOR.md` 已标注历史 |
+
+## 方向决定：恢复自研统一控制（选项 B，2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 决定 | 负责人选择选项 B：恢复“自研统一控制”主线，S6 解冻；路线 A 的“参数调整交给原厂 Hub”不再作为第一阶段定位，原厂 Hub 隔离窗口保留为补充/回退入口 |
+| 文档 | 新增 `docs/STATUS-REPORT-2026-12-19.md`（现状报告）、`docs/S6-R1-PLAN.md`（解冻计划，待确认）、`docs/COMPATIBILITY.md`（兼容性矩阵）；更新 README、ROUTE-A 与 S6 FROZEN 说明 |
+| 实测（2026-12-19） | typecheck/lint/build/smoke 通过；`pnpm test` 79/79；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown 全 `writeAllowed=false`；`s6:mouse-probe` online=false、其余查询超时；未打开键盘协议接口、未发送 Set* 写入 |
+| 门禁 | 真实型号仍 `intake`/`missing`，`writeAllowed=false` 未变；本轮未改代码 |

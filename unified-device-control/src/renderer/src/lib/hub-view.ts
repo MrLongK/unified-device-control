@@ -1,4 +1,6 @@
 import type {
+  DeviceConnectionState,
+  DeviceShowcaseKind,
   HidDeviceSummary,
   HubEntry,
   HubModelSupport,
@@ -181,4 +183,45 @@ export function toRealDeviceViews(
   discoveryDevices: Record<string, HidDeviceSummary> = {},
 ): RealDeviceView[] {
   return identities.map((identity) => toRealDeviceView(hubs, identity, discoveryDevices[identity.deviceKey]))
+}
+
+/* ---------------- 首页键鼠 DeviceShowcase 展示映射 ---------------- */
+
+export const DEVICE_KIND_LABEL: Record<DeviceShowcaseKind, string> = {
+  mouse: '鼠标',
+  keyboard: '键盘',
+}
+
+export const DEVICE_CONNECTION_META: Record<
+  DeviceConnectionState,
+  { label: string; tone: 'success' | 'warning' | 'neutral'; hint: string }
+> = {
+  connected: {
+    label: '已连接',
+    tone: 'success',
+    hint: '当前 KM Hub HID 只读枚举中存在该设备',
+  },
+  sleeping: {
+    label: '休眠',
+    tone: 'warning',
+    hint: 'KM Hub 此前发现过该无线型号，当前 HID 枚举中未出现；按发现历史推断为休眠',
+  },
+  disconnected: {
+    label: '未连接',
+    tone: 'neutral',
+    hint: '当前 HID 只读枚举中未发现该型号；从未发现的型号显示为未连接',
+  },
+}
+
+export function formatLastSeen(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
 }

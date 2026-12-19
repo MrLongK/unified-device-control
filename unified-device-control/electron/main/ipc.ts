@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import {
   appInfoSchema,
   deviceChangedEventSchema,
+  deviceShowcaseSchema,
   getDeviceInputSchema,
   hubCommandInputSchema,
   hubEntrySchema,
@@ -19,6 +20,7 @@ import type { CapabilityService } from './capability/service'
 import type { HidWatcher } from './hid/watch'
 import type { IdentityService } from './identity/service'
 import type { HubController } from './hub/controller'
+import type { HubShowcaseService } from './hub/showcase'
 import { HUB_ENTRIES } from './hub/registry'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 
@@ -27,6 +29,7 @@ export interface IpcDependencies {
   hid: HidWatcher
   identity: IdentityService
   hub: HubController
+  showcase: HubShowcaseService
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -136,6 +139,10 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
   })
 
   ipcMain.handle(IpcChannel.hubEntries, () => HUB_ENTRIES.map((entry) => hubEntrySchema.parse(entry)))
+
+  ipcMain.handle(IpcChannel.hubShowcase, async () =>
+    deviceShowcaseSchema.parse(await dependencies.showcase.list()),
+  )
 
   ipcMain.handle(IpcChannel.hubState, () => hubViewStateSchema.parse(dependencies.hub.getState()))
 

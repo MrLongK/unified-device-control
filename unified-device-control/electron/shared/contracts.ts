@@ -404,6 +404,49 @@ export type HubViewState = z.infer<typeof hubViewStateSchema>
 export const hubCommandInputSchema = z.object({ hubId: z.string().min(1) }).strict()
 export type HubCommandInput = z.infer<typeof hubCommandInputSchema>
 
+export const deviceShowcaseKindSchema = z.enum(['mouse', 'keyboard'])
+export type DeviceShowcaseKind = z.infer<typeof deviceShowcaseKindSchema>
+
+export const deviceConnectionStateSchema = z.enum(['connected', 'sleeping', 'disconnected'])
+export type DeviceConnectionState = z.infer<typeof deviceConnectionStateSchema>
+
+export const hubAssetStatusSchema = z.enum(['loaded', 'failed', 'missing'])
+export type HubAssetStatus = z.infer<typeof hubAssetStatusSchema>
+
+/** 官方 Hub 展示资源结果：Renderer 只消费 data URL 或占位标记，不直接访问网络。 */
+export const hubAssetSchema = z
+  .object({
+    url: z.string().min(1).nullable(),
+    status: hubAssetStatusSchema,
+    dataUrl: z.string().min(1).nullable(),
+    error: z.string().nullable(),
+  })
+  .strict()
+
+export type HubAsset = z.infer<typeof hubAssetSchema>
+
+/** 首页键鼠设备展示的统一数据结构（名称、官方图片、品牌 Logo、HID 连接状态）。 */
+export const deviceShowcaseItemSchema = z
+  .object({
+    key: z.string().min(1),
+    hubId: z.string().min(1).nullable(),
+    hubName: z.string().min(1).nullable(),
+    hubEmbedState: hubEmbedStateSchema.nullable(),
+    brand: z.string().min(1),
+    brandLogo: hubAssetSchema,
+    modelId: z.string().min(1).nullable(),
+    displayName: z.string().min(1),
+    kind: deviceShowcaseKindSchema,
+    productImage: hubAssetSchema,
+    connection: deviceConnectionStateSchema,
+    deviceKey: z.string().nullable(),
+    lastSeenAt: z.string().nullable(),
+  })
+  .strict()
+
+export type DeviceShowcaseItem = z.infer<typeof deviceShowcaseItemSchema>
+export const deviceShowcaseSchema = z.array(deviceShowcaseItemSchema)
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -424,6 +467,7 @@ export const IpcChannel = {
   identityMap: 'identity:map',
   identitySelect: 'identity:select',
   hubEntries: 'hub:entries',
+  hubShowcase: 'hub:showcase',
   hubState: 'hub:state',
   hubOpen: 'hub:open',
   hubOpenExternal: 'hub:open-external',

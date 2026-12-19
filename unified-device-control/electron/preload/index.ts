@@ -16,6 +16,7 @@ import type {
   HidChangedEvent,
   HidDiagnosticsSnapshot,
   HidDiscoverySnapshot,
+  DeviceShowcaseItem,
   HubEntry,
   HubViewState,
   IdentityResult,
@@ -41,6 +42,8 @@ const deviceAPI = {
   refreshHidDiscovery: (): Promise<HidDiscoverySnapshot> =>
     ipcRenderer.invoke(IpcChannel.hidRefresh) as Promise<HidDiscoverySnapshot>,
   listHubs: (): Promise<HubEntry[]> => ipcRenderer.invoke(IpcChannel.hubEntries) as Promise<HubEntry[]>,
+  getHubShowcase: (): Promise<DeviceShowcaseItem[]> =>
+    ipcRenderer.invoke(IpcChannel.hubShowcase) as Promise<DeviceShowcaseItem[]>,
   getHubState: (): Promise<HubViewState> => ipcRenderer.invoke(IpcChannel.hubState) as Promise<HubViewState>,
   openHub: (hubId: string): Promise<HubViewState> =>
     ipcRenderer.invoke(IpcChannel.hubOpen, { hubId }) as Promise<HubViewState>,

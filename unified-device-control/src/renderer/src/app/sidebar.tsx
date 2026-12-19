@@ -1,16 +1,24 @@
 import { useMemo } from 'react'
-import { Boxes, CircleHelp, Keyboard, Mouse, ShieldCheck } from 'lucide-react'
+import { CircleHelp, Keyboard, Mouse, ShieldCheck } from 'lucide-react'
 import { useHubStore } from '../state/hub-store'
-import { toRealDeviceViews } from '../lib/hub-view'
+import { DEVICE_CONNECTION_META } from '../lib/hub-view'
 import { ROUTE_GROUPS, ROUTES, type RouteId } from './routes'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
 
-export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (route: RouteId) => void }): React.JSX.Element {
-  const { hubs, identities, discoveryDevices, loading } = useHubStore()
-  const views = useMemo(
-    () => toRealDeviceViews(hubs, identities, discoveryDevices),
-    [hubs, identities, discoveryDevices],
+export function Sidebar({
+  route,
+  onNavigate,
+  onOpenDevice,
+}: {
+  route: RouteId
+  onNavigate: (route: RouteId) => void
+  onOpenDevice: (itemKey: string) => void
+}): React.JSX.Element {
+  const { hubs, showcase, loading } = useHubStore()
+  const devices = useMemo(
+    () => showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard'),
+    [showcase],
   )
   const verifiedHubCount = hubs.filter((hub) => hub.embed.state === 'verified').length
 
@@ -21,7 +29,7 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
           <div key={group.id} className="mb-4">
             <p className="px-2 pb-1.5 text-[10px] font-semibold tracking-[0.16em] text-ink-3 uppercase">{group.label}</p>
             <ul className="space-y-0.5">
-              {ROUTES.filter((item) => item.group === group.id).map((item) => {
+              {ROUTES.filter((item) => item.group === group.id && !item.hidden).map((item) => {
                 const active = route === item.id
                 const Icon = item.icon
                 return (
@@ -50,42 +58,38 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
 
         <div>
           <div className="flex items-center justify-between px-2 pb-1.5">
-            <p className="text-[10px] font-semibold tracking-[0.16em] text-ink-3 uppercase">已发现设备</p>
-            <span className="text-[10px] text-ink-3">{views.length}</span>
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-ink-3 uppercase">键鼠设备</p>
+            <span className="text-[10px] text-ink-3">{devices.length}</span>
           </div>
           <ul className="space-y-0.5">
-            {views.map((view) => {
-              const Icon = view.kind === 'keyboard' ? Keyboard : view.kind === 'mouse' ? Mouse : Boxes
-              const dotTone =
-                view.identity.status === 'confirmed'
-                  ? 'success'
-                  : view.identity.status === 'identified'
-                    ? 'accent'
-                    : view.identity.status === 'ambiguous'
-                      ? 'warning'
-                      : 'neutral'
+            {devices.map((item) => {
+              const Icon = item.kind === 'keyboard' ? Keyboard : Mouse
+              const meta = DEVICE_CONNECTION_META[item.connection]
               return (
-                <li key={view.deviceKey}>
+                <li key={item.key}>
                   <button
-                    onClick={() => onNavigate('library')}
+                    onClick={() => onOpenDevice(item.key)}
                     className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-surface"
                   >
                     <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[8px] border border-line bg-surface text-ink-2">
-                      <Icon className="size-3.5" />
+                      <Icon className="size-3.5" aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <StatusDot tone={dotTone} />
-                        <span className="truncate text-caption font-medium text-ink">{view.brand}</span>
+                        <StatusDot tone={meta.tone} />
+                        <span className="truncate text-caption font-medium text-ink">{item.brand}</span>
+                        <span className="ml-auto shrink-0 text-[10px] text-ink-3">{meta.label}</span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-ink-3">{view.displayName}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-ink-3">{item.displayName}</span>
                     </span>
                   </button>
                 </li>
               )
             })}
-            {views.length === 0 && (
-              <li className="px-2.5 py-2 text-[11px] text-ink-3">{loading ? '正在只读枚举…' : '暂无真实 HID 设备'}</li>
+            {devices.length === 0 && (
+              <li className="px-2.5 py-2 text-[11px] text-ink-3">
+                {loading ? '正在读取官方资源…' : '暂无鼠标或键盘设备'}
+              </li>
             )}
           </ul>
         </div>
@@ -101,7 +105,7 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
         </p>
         <div className="mt-2 flex items-center gap-1 text-[11px] text-ink-3">
           <CircleHelp className="size-3.5" />
-          S7 · 真实 HID 只读 + 隔离 Session
+          S7 · 官方资源 + 真实 HID 只读
         </div>
       </div>
     </aside>

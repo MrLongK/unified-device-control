@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S7-E（P4）回归验收完成 · 路线 A S7-A~E 全部完成**；S0–S5 保留，S6 冻结保留 |
+| 当前阶段 | **首页键鼠设备卡片迭代完成**（路线 A 后续 UI 迭代；S7-A~E 已完成）；S0–S5 保留，S6 冻结保留 |
 | 更新时间 | 2026-12-19 |
-| 阶段结论 | 回归通过：只读发现 23 接口/6 设备、身份 3 identified + 3 unknown 且全部 `writeAllowed=false`；Hub 注册表/契约、来源+VID 权限策略、外部回退与 `hub:open-smoke`（loading→ready→idle）均通过；11 文件 / **67** 项测试、typecheck/lint/build/smoke 通过；全 7 页浅/深 14 张 1440×900 截图复核。Z1/Horizon 支持、本地服务控制依赖与 HID 报文级写入仍未确认 |
-| 下一阶段 | 待负责人验收与后续规划（路线 C 仅作为可选评估；S6 冻结保留，不主动扩展） |
+| 阶段结论 | 首页键鼠卡片迭代完成：仅展示鼠标/键盘；官方 Hub 3.2.37 的 ATK GEAR Logo、ATK RS7 与 ATK Mouse 8K Dongle 名称/产品图经 `HubAssetService` 从审核来源获取并缓存；连接状态来自 KM Hub HID 发现与历史；新增 `hub:showcase` 统一数据结构与设备详情页；14 文件 / **79** 项测试、typecheck/lint/build/smoke 通过；1440×900 浅/深首页与详情截图复核。S7 未确认项仍保留 |
+| 下一阶段 | 待负责人验收；S6 冻结保留，不主动扩展 |
 
 ## 各阶段实测结果
 
@@ -187,3 +187,13 @@
 | 截图 | 7 页 × 浅/深 × 1440×900 = 14 张（`tools/s7-e-shots`，本地）；修复设置页“当前阶段 S5”过期文案后重截；全部非空并抽查 |
 | 门禁 | typecheck / lint / build / smoke 通过；`pnpm test` **67/67**；`docs/S7-E-REGRESSION.md` |
 | 仍未确认 | 烈空 Z1 8K 接收器支持、Horizon 类别/能力、本地服务对控制交互的依赖、真实控制交互与 HID 报文级写入（官方页面自动 open 设备）；均不宣称支持 |
+
+## 首页键鼠设备卡片迭代（2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 目标 | 参考 ATK HUB 设备卡片：首页仅鼠标/键盘；品牌 Logo、产品图与名称来自官方 Hub 资源；HID 连接状态；统一展示结构 + HubAssetService |
+| 实现 | `HubAssetService`（官方来源白名单、超时/大小/类型校验、成功/失败缓存、data URL）、`HubShowcaseService`、`DevicePresenceStore`、`hub:showcase` IPC、`DeviceCard`、设备详情路由、首页/侧栏过滤（仅鼠标/键盘）；详见 `docs/HOME-DEVICE-CARDS.md` |
+| 资源证据 | 官方 index/useDevice/filter chunk（3.2.37）：ATK GEAR 内联 Logo `icons/v3/common/logo.svg`；RS7 图 `rs7-rainbow-D6D8vh2r.webp`；Z1 图 `black-Bgku7NgY.webp`；官方名称 `ATK RS7` / `ATK Mouse 8K Dongle`（VGN HUB 母品牌长 Logo 已弃用） |
+| 测试/门禁 | 新增 `hub-assets` 6、`device-presence` 2、`device-showcase` 4；`pnpm test` **79/79**（14 文件）；typecheck/lint/build/smoke 通过；截图 4 张（`tools/s8-home-cards-shots`，本地） |
+| 边界 | 未修改 S6 HID 协议、未开启原生写入、`writeAllowed=false` 未改；资源失败使用占位，不阻断发现/渲染 |

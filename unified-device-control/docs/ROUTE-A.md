@@ -69,3 +69,4 @@ KM Hub 负责：
 - 2026-12-19：S7-C（P2）界面接入完成：共享 Hub strict 契约与 IPC、`HubStore`、兼容性视图模型；首页/设备库/官方 Hub 改为真实 HID 设备、兼容性与注册表入口；S6 参数页归入冻结演示分组；`pnpm hub:open-smoke` 通过（loading→ready→idle）；1440×900 浅/深 6 张截图复核；`pnpm test` 58/58；详见 `docs/S7-C-UI.md`。
 - 2026-12-19：S7-D（P3）完成：注册表补型号连接方式；新增无 Electron 依赖的 `policy.ts` 纯策略（来源/VID 白名单、外部 URL 仅 http/https、设备选择）；新增 hub-policy 5 / hub-controller 3 / hub-contracts 完整性测试；`pnpm test` 67/67；详见 `docs/S7-D-REGISTRY.md`。
 - 2026-12-19：S7-E（P4）回归通过：`hid:discover` 23 接口/6 设备；`identity:map` 3 identified + 3 unknown 全只读；`hub:open-smoke` 通过；typecheck/lint/build/smoke 与 67/67 测试通过；7 页浅/深 14 张 1440×900 截图复核（`tools/s7-e-shots`，本地）；路线 A S7-A~E 完成；仍未确认项见 `docs/S7-E-REGRESSION.md`。
+- 2026-12-19：首页键鼠设备卡片迭代完成：首页仅鼠标/键盘；`HubAssetService` 从官方 Hub 3.2.37 资源映射获取 ATK GEAR Logo、ATK RS7 与 ATK Mouse 8K Dongle 产品图/名称（白名单 HTTPS 来源、缓存、失败占位）；连接状态来自 KM Hub HID 发现/历史；新增 `hub:showcase` 契约与设备详情页；测试 79/79；截图 `tools/s8-home-cards-shots`（本地）；详见 `docs/HOME-DEVICE-CARDS.md`。

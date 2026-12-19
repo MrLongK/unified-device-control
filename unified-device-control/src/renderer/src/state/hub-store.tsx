@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import type { HidDeviceSummary, HubEntry, HubViewState, IdentityResult } from '@shared/contracts'
+import type { DeviceShowcaseItem, HidDeviceSummary, HubEntry, HubViewState, IdentityResult } from '@shared/contracts'
 
 interface HubStoreValue {
   hubs: HubEntry[]
   hubState: HubViewState | null
   identities: IdentityResult[]
   discoveryDevices: Record<string, HidDeviceSummary>
+  showcase: DeviceShowcaseItem[]
   loading: boolean
   error: string | null
   actionError: string | null
@@ -28,6 +29,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
   const [hubState, setHubState] = useState<HubViewState | null>(null)
   const [identities, setIdentities] = useState<IdentityResult[]>([])
   const [discoveryDevices, setDiscoveryDevices] = useState<Record<string, HidDeviceSummary>>({})
+  const [showcase, setShowcase] = useState<DeviceShowcaseItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -43,6 +45,15 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     setDiscoveryDevices(map)
   }, [api])
 
+  const loadShowcase = useCallback(async (): Promise<void> => {
+    if (!api) return
+    setShowcase(await api.getHubShowcase())
+  }, [api])
+
+  const refreshLive = useCallback(async (): Promise<void> => {
+    await Promise.all([loadIdentity(), loadShowcase()])
+  }, [loadIdentity, loadShowcase])
+
   const refresh = useCallback(async (): Promise<void> => {
     if (!api) {
       setError('preload API 不可用')
@@ -51,7 +62,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     }
     setLoading(true)
     try {
-      const [entries, state] = await Promise.all([api.listHubs(), api.getHubState(), loadIdentity()])
+      const [entries, state] = await Promise.all([api.listHubs(), api.getHubState(), refreshLive()])
       setHubs(entries)
       setHubState(state)
       setError(null)
@@ -60,16 +71,16 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     } finally {
       setLoading(false)
     }
-  }, [api, loadIdentity])
+  }, [api, refreshLive])
 
   const refreshIdentity = useCallback(async (): Promise<void> => {
     try {
-      await loadIdentity()
+      await refreshLive()
       setError(null)
     } catch (cause) {
       setError(messageOf(cause))
     }
-  }, [loadIdentity])
+  }, [refreshLive])
 
   useEffect(() => {
     void refresh()
@@ -119,6 +130,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       hubState,
       identities,
       discoveryDevices,
+      showcase,
       loading,
       error,
       actionError,
@@ -134,6 +146,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       hubState,
       identities,
       discoveryDevices,
+      showcase,
       loading,
       error,
       actionError,

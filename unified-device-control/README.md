@@ -2,13 +2,13 @@
 
 > 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
-跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)）。S6 协议研究已冻结保留。
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；首页键鼠设备卡片迭代完成**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)）。S6 协议研究已冻结保留。
 
 ## 页面
 
 设备首页 · 设备库 · 官方 Hub · S6 冻结演示（鼠标控制 / 磁轴键盘 / 配置中心）· 设置与诊断（浅/深双主题）。
 
-> 设备首页/设备库/官方 Hub 使用真实只读 HID 发现、S5 型号身份与 S7-B 原厂 Hub 注册表；S6 冻结演示页的 Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**。
+> 设备首页/设备库/官方 Hub 使用真实只读 HID 发现、S5 型号身份与 S7-B 原厂 Hub 注册表；设备首页仅展示鼠标/键盘，资源来自官方 Hub 并带 HID 状态；S6 冻结演示页的 Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**。
 
 ## 结构
 
@@ -18,14 +18,14 @@ electron/preload/     最小 typed API（window.deviceAPI）
 electron/shared/      Zod 契约与 IPC 信道
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              7 个页面 + 键盘布局
+  pages/              7 个主页面 + 设备详情 + 键盘布局
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
-  lib/                Hub 兼容性视图模型（真实设备 → 注册表匹配）
-  state/              DeviceStore（S6 冻结 Mock）+ HubStore（真实 Hub 状态广播）
+  lib/                Hub 兼容性视图模型、设备连接状态展示映射
+  state/              DeviceStore（S6 冻结 Mock）+ HubStore（真实 Hub 状态广播 + 首页键鼠展示）
   data/               S6 冻结演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S7-D-REGISTRY / S7-E-REGRESSION / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
+docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S7-D-REGISTRY / S7-E-REGRESSION / HOME-DEVICE-CARDS / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
 ```
 
 ## 命令

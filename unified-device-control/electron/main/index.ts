@@ -16,6 +16,11 @@ import { CompxMouseHidTransport } from './adapters/atk/compx-mouse-transport'
 import { COMPX_REPORT_RATE_OPTIONS, reportRateToCode } from './adapters/atk/compx-mouse-protocol'
 import { runHubProbe } from './hub/probe'
 import { HubController } from './hub/controller'
+import { HUB_ENTRIES } from './hub/registry'
+import { HubAssetService } from './hub/asset-service'
+import { DevicePresenceStore } from './hub/presence-store'
+import { HubShowcaseService } from './hub/showcase'
+import { MODEL_RULES } from './identity/rules'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -45,7 +50,14 @@ const CAPTURE_SIZES = [
 const CAPTURE_THEMES = ['light', 'dark'] as const
 
 /** 组装运行时：S3 Mock 能力服务 + S4 真实 HID 只读监视（含设备锁登记）。 */
-function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: InterfaceLockManager; identity: IdentityService; hub: HubController } {
+function createRuntime(): {
+  service: CapabilityService
+  hid: HidWatcher
+  locks: InterfaceLockManager
+  identity: IdentityService
+  hub: HubController
+  showcase: HubShowcaseService
+} {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
   )
@@ -56,7 +68,15 @@ function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: 
   const identity = new IdentityService(hid, new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json')))
   const hub = new HubController()
   hub.onStateChange(broadcastHubState)
-  return { service, hid, locks, identity, hub }
+  const showcase = new HubShowcaseService({
+    hubs: HUB_ENTRIES,
+    rules: MODEL_RULES,
+    identity,
+    hid,
+    assets: new HubAssetService(),
+    presence: new DevicePresenceStore(join(app.getPath('userData'), 'device-presence.json')),
+  })
+  return { service, hid, locks, identity, hub, showcase }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -336,7 +356,8 @@ async function runCaptureMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
   await runtime.hid.scanNow()
-  const outDir = readArg('out') ?? join(process.cwd(), 'docs', 'screenshots')
+  await runtime.showcase.list().catch(() => undefined)
+  const outDir =  readArg('out') ?? join(process.cwd(), 'docs', 'screenshots')
   const onlyPages = readArg('pages')?.split(',').filter(Boolean)
   const onlySizes = readArg('sizes')?.split(',').filter(Boolean)
   mkdirSync(outDir, { recursive: true })
@@ -350,6 +371,7 @@ async function runCaptureMode(): Promise<void> {
   })
   const pages = [
     'dashboard',
+    'device',
     'mouse',
     'keyboard',
     'profiles',

@@ -22,7 +22,7 @@ function renderPage(route: RouteId, onNavigate: (next: RouteId) => void): React.
     case 'profiles':
       return <ProfilesPage />
     case 'library':
-      return <LibraryPage />
+      return <LibraryPage onNavigate={onNavigate} />
     case 'hub':
       return <HubPage />
     case 'settings':

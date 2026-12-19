@@ -66,3 +66,4 @@ KM Hub 负责：
 
 - 2026-12-19：P0 完成（本文档 + 冻结说明 + STATUS/README 更新）。
 - 2026-12-19：S7-B（P1）实测完成：ATK HUB 3.2.37 在隔离 WebContentsView + 独立 Session 中加载成功（默认/网页 UA），WebHID 可用并枚举 4 个 ATK 设备，`embed.state=verified`；证据与未确认项见 `docs/S7-HUB-VERIFY.md`。
+- 2026-12-19：S7-C（P2）界面接入完成：共享 Hub strict 契约与 IPC、`HubStore`、兼容性视图模型；首页/设备库/官方 Hub 改为真实 HID 设备、兼容性与注册表入口；S6 参数页归入冻结演示分组；`pnpm hub:open-smoke` 通过（loading→ready→idle）；1440×900 浅/深 6 张截图复核；`pnpm test` 58/58；详见 `docs/S7-C-UI.md`。

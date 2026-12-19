@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S7-B（P1）原厂 Hub 验证完成** · 路线 A「统一入口 + 原厂 Hub」；S0–S5 保留，S6 冻结保留 |
+| 当前阶段 | **S7-C（P2）界面接入完成** · 路线 A「统一入口 + 原厂 Hub」；S0–S5 保留，S6 冻结保留 |
 | 更新时间 | 2026-12-19 |
-| 阶段结论 | ATK HUB 网页版 3.2.37 在 KM Hub 独立隔离 WebContentsView + 独立 Session 中实测加载成功（默认 UA / 网页 UA，HTTP 200）；WebHID 可用，`getDevices()` 返回 4 个 ATK 设备；`embed.state=verified`（`docs/S7-HUB-VERIFY.md`）。真实控制交互、HID 报文级写入与本地服务依赖未验证 |
-| 下一阶段 | 待确认进入 S7-C（P2）：首页/设备库/官方 Hub 页接入真实注册表与入口（typed IPC + 隔离窗口控制） |
+| 阶段结论 | 首页/设备库/官方 Hub 已切换为真实 HID 只读设备、型号兼容性与原厂 Hub 注册表（`embed.state=verified`）；`pnpm hub:open-smoke` 经 preload→IPC→HubController 打开并关闭 ATK HUB（loading→ready→idle）；1440×900 浅/深 6 张截图复核；`pnpm test` 58/58。真实控制交互、HID 报文级写入与本地服务依赖仍未验证 |
+| 下一阶段 | 待进入后续：S7-D 注册表契约补全（P3）与 S7-E 回归验收（P4） |
 
 ## 各阶段实测结果
 
@@ -154,3 +154,17 @@
 | 边界 | 本产品 HID 写入 0；`writeAllowed=false` 未改；S6 冻结未动；探针不调用 `requestDevice`、不点击页面 |
 | 门禁 | `typecheck` / `lint` / `build` 通过；`pnpm test` 51/51 |
 | 下一步 | 待确认进入 S7-C（P2） |
+
+## S7-C 界面接入（P2，2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | 共享 Hub strict 契约 + 6 条 IPC 信道 + preload API；`HubStore`、`lib/hub-view.ts`；首页/设备库/官方 Hub 改真实数据与入口；壳层路由/侧栏/标题栏；`docs/S7-C-UI.md` |
+| 首页 | 真实 HID 设备 6 台（已识别 3 / 已匹配 ATK HUB 3）、设备卡片含 Hub 匹配/支持等级/兼容性、原厂 Hub 入口与运行状态、未确认清单、路线 A 边界；Mock 能力主视觉移除 |
+| 设备库 | 真实设备筛选/搜索、身份与支持徽标、兼容性/故障提示、证据折叠、选择/确认型号仍可用；右侧注册表/图例/证据要求；Mock 设备列表与 `MOCK_HUBS` 移除 |
+| 官方 Hub | 真实注册表条目（ATK HUB 3.2.37、6 条证据、WebHID 白名单、型号支持等级、本地服务实测、外部门户回退）；打开隔离窗口/系统浏览器/关闭窗口与实时状态条 |
+| 端到端 | `pnpm hub:open-smoke`：`ok=true`，transitions `[loading, ready, idle]`，hubId `atk-hub`，embedState `verified`，url `https://hub.atk.pro/` |
+| 截图复核 | 1440×900 浅/深各 3 页共 6 张（`tools/s7-p2-shots`，本地未入公开仓库）；修复“ATK ATK HUB”重复标题并重截 |
+| 自动化 | `typecheck` / `lint` / `build` / `smoke` 通过；`pnpm test` **58/58**（9 文件；新增 hub-contracts 5 + hub-view 4；旧 mock.test 移除 2 项废弃断言） |
+| 边界 | KM Hub 自身 HID 写入 0；`writeAllowed=false` 与 S6 冻结未改；官方页面自动 open 设备与 HID 报文级未抓包的限定同 S7-B；Z1 与本地服务控制依赖仍未确认 |
+| 下一步 | 待进入 S7-D（P3）注册表契约补全 / S7-E（P4）回归验收 |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KEYBOARD_LAYOUT, MOCK_HUBS, MOCK_PROFILES, SUPPORT_STATUS_LABEL } from '../src/renderer/src/data/mock'
+import { KEYBOARD_LAYOUT, MOCK_PROFILES } from '../src/renderer/src/data/mock'
 
 describe('页面静态数据完整性', () => {
   it('键盘布局为 5 行且所有键都有标签', () => {
@@ -19,17 +19,4 @@ describe('页面静态数据完整性', () => {
     }
   })
 
-  it('Hub 条目均标注未核验且带来源域名', () => {
-    expect(MOCK_HUBS.length).toBeGreaterThan(0)
-    for (const hub of MOCK_HUBS) {
-      expect(hub.verified).toBe(false)
-      expect(hub.origin.length).toBeGreaterThan(0)
-      expect(hub.permission.length).toBeGreaterThan(0)
-    }
-  })
-
-  it('支持状态文案覆盖 7 个状态键', () => {
-    const keys = Object.keys(SUPPORT_STATUS_LABEL)
-    expect(keys).toEqual(expect.arrayContaining(['discovered', 'identified', 'connected', 'readable', 'writable', 'readback_verified', 'onboard_saved']))
-  })
 })

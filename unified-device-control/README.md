@@ -2,13 +2,13 @@
 
 > 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
-跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；第一阶段主线为路线 A「统一入口 + 原厂 Hub」**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)）。S6 协议研究已冻结保留。
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」进行中：S7-B 验证与 S7-C 界面接入已完成**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)）。S6 协议研究已冻结保留。
 
 ## 页面
 
-设备首页 · 鼠标控制 · 磁轴键盘 · 配置中心 · 设备库 · 官方 Hub · 设置与诊断（浅/深双主题）。
+设备首页 · 设备库 · 官方 Hub · S6 冻结演示（鼠标控制 / 磁轴键盘 / 配置中心）· 设置与诊断（浅/深双主题）。
 
-> Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**；唯一真实数据是只读 HID 枚举。
+> 设备首页/设备库/官方 Hub 使用真实只读 HID 发现、S5 型号身份与 S7-B 原厂 Hub 注册表；S6 冻结演示页的 Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**。
 
 ## 结构
 
@@ -21,10 +21,11 @@ src/renderer/src/
   pages/              7 个页面 + 键盘布局
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
-  state/              Mock 状态仓
-  data/               Mock 数据
+  lib/                Hub 兼容性视图模型（真实设备 → 注册表匹配）
+  state/              DeviceStore（S6 冻结 Mock）+ HubStore（真实 Hub 状态广播）
+  data/               S6 冻结演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / S0 计划 / S1 设计系统 / S2 Mock UI / 硬件日志 / 截图
+docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
 ```
 
 ## 命令
@@ -36,6 +37,7 @@ pnpm smoke                 # Electron 启动自检
 pnpm hid:enum-node         # Node 运行时只读枚举
 pnpm hid:enum-electron     # Electron 运行时只读枚举
 pnpm hub:probe             # S7-B 官方 Hub 实测探测（ATK；产物写入 ../tools/hub-probe）
+pnpm hub:open-smoke        # P2 入口回归：preload→IPC→HubController 打开并关闭 ATK HUB
 pnpm capture               # 截图到 docs/screenshots（1280×800 全页）
 electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
 ```
@@ -84,4 +86,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S4 真实 HID 只读发现 | 完成（23 接口 → 6 设备，4s 轮询差集） |
 | S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |
 | S6 真实设备协议研究 | **暂停主线**（保留代码/测试/证据，`writeAllowed=false` 不变；见 `docs/s6-evidence/FROZEN.md`） |
-| S7 统一入口 + 原厂 Hub | 进行中（S7-B · P1 验证完成：`embed.state=verified`，见 `docs/S7-HUB-VERIFY.md`；待进入 P2） |
+| S7 统一入口 + 原厂 Hub | 进行中（S7-B 验证完成：`embed.state=verified`，见 `docs/S7-HUB-VERIFY.md`；S7-C 界面接入完成，见 `docs/S7-C-UI.md`；待 S7-D 契约补全 / S7-E 回归） |

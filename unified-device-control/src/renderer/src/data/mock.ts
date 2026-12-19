@@ -1,27 +1,8 @@
 /**
- * S2/S3 页面用静态演示数据（非设备真相）。
- * 设备与能力事实来自 Main 进程 Mock 服务（IPC），本文件只保留布局、档案、Hub 与文案。
- * 虚构品牌（Nova / Aero / Pulse）不对应任何真实厂商产品。
+ * S6 冻结演示页的静态数据（非设备真相）。
+ * S7 首页/设备库/官方 Hub 已改用真实 HID 发现与原厂 Hub 注册表；
+ * 本文件仅保留 S6 冻结演示页的 Mock 档案与键盘布局；虚构品牌不对应任何真实厂商产品。
  */
-
-export type SupportStatusKey =
-  | 'discovered'
-  | 'identified'
-  | 'connected'
-  | 'readable'
-  | 'writable'
-  | 'readback_verified'
-  | 'onboard_saved'
-
-export const SUPPORT_STATUS_LABEL: Record<SupportStatusKey, string> = {
-  discovered: '已发现',
-  identified: '已识别',
-  connected: '已连接',
-  readable: '可读取',
-  writable: '已写入',
-  readback_verified: '回读已验证',
-  onboard_saved: '板载已保存',
-}
 
 export interface MockProfile {
   id: string
@@ -57,35 +38,6 @@ export const MOCK_PROFILES: MockProfile[] = [
     updatedAt: '12-14 20:10',
     active: false,
   },
-]
-
-export interface HubEntry {
-  id: string
-  brand: string
-  modelScope: string
-  origin: string
-  permission: string
-  verified: boolean
-}
-
-export const MOCK_HUBS: HubEntry[] = [
-  { id: 'nova', brand: 'Nova', modelScope: 'X1 / Pro 系列', origin: 'hub-nova.example', permission: 'WebHID 设备选择', verified: false },
-  { id: 'aero', brand: 'Aero', modelScope: 'A75 / A60 磁轴', origin: 'hub-aero.example', permission: 'WebHID + WebUSB', verified: false },
-  { id: 'pulse', brand: 'Pulse', modelScope: 'K87 机械键盘', origin: 'hub-pulse.example', permission: 'WebHID', verified: false },
-]
-
-export interface ActivityEntry {
-  id: string
-  title: string
-  detail: string
-  time: string
-  tone: 'success' | 'warning' | 'neutral'
-}
-
-export const MOCK_ACTIVITY: ActivityEntry[] = [
-  { id: 'a1', title: 'DPI 写入并回读通过', detail: 'Nova X1 · 1600 DPI → 回读 1600 DPI', time: '14:22', tone: 'success' },
-  { id: 'a2', title: '触发点读取完成', detail: 'Aero 75 · 0.8 mm（只读）', time: '13:58', tone: 'neutral' },
-  { id: 'a3', title: '回报率写入待验证', detail: 'Nova X1 · 目标 8000 Hz，回读未执行', time: '11:40', tone: 'warning' },
 ]
 
 export interface KeySpec {

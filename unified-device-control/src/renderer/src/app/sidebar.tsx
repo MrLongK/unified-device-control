@@ -1,12 +1,18 @@
-import { CircleHelp, Keyboard, Mouse, ShieldCheck } from 'lucide-react'
-import { useDeviceStore } from '../state/device-store'
+import { useMemo } from 'react'
+import { Boxes, CircleHelp, Keyboard, Mouse, ShieldCheck } from 'lucide-react'
+import { useHubStore } from '../state/hub-store'
+import { toRealDeviceViews } from '../lib/hub-view'
 import { ROUTE_GROUPS, ROUTES, type RouteId } from './routes'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
 
 export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (route: RouteId) => void }): React.JSX.Element {
-  const { devices } = useDeviceStore()
-  const connected = devices.filter((device) => device.connected)
+  const { hubs, identities, discoveryDevices, loading } = useHubStore()
+  const views = useMemo(
+    () => toRealDeviceViews(hubs, identities, discoveryDevices),
+    [hubs, identities, discoveryDevices],
+  )
+  const verifiedHubCount = hubs.filter((hub) => hub.embed.state === 'verified').length
 
   return (
     <aside className="flex w-[232px] shrink-0 flex-col border-r border-line/80 bg-surface-2/40 px-3 pb-3">
@@ -29,7 +35,11 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
                     >
                       <Icon className={cn('size-4 shrink-0', active ? 'text-accent' : 'text-ink-3')} />
                       <span className="truncate">{item.label}</span>
-                      {item.id === 'hub' && <span className="ml-auto rounded-[5px] border border-line-strong/70 px-1 text-[10px] text-ink-3">回退</span>}
+                      {item.id === 'hub' && (
+                        <span className="ml-auto rounded-[5px] border border-line-strong/70 px-1 text-[10px] text-ink-3">
+                          {verifiedHubCount > 0 ? '已核验' : '回退'}
+                        </span>
+                      )}
                     </button>
                   </li>
                 )
@@ -40,30 +50,43 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
 
         <div>
           <div className="flex items-center justify-between px-2 pb-1.5">
-            <p className="text-[10px] font-semibold tracking-[0.16em] text-ink-3 uppercase">已连接设备</p>
-            <span className="text-[10px] text-ink-3">{connected.length}</span>
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-ink-3 uppercase">已发现设备</p>
+            <span className="text-[10px] text-ink-3">{views.length}</span>
           </div>
           <ul className="space-y-0.5">
-            {connected.map((device) => (
-              <li key={device.deviceKey}>
-                <button
-                  onClick={() => onNavigate(device.kind === 'keyboard' ? 'keyboard' : 'mouse')}
-                  className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-surface"
-                >
-                  <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[8px] border border-line bg-surface text-ink-2">
-                    {device.kind === 'mouse' ? <Mouse className="size-3.5" /> : <Keyboard className="size-3.5" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <StatusDot tone={device.supportStatus === 'readback_verified' ? 'success' : 'accent'} />
-                      <span className="truncate text-caption font-medium text-ink">{device.brand}</span>
+            {views.map((view) => {
+              const Icon = view.kind === 'keyboard' ? Keyboard : view.kind === 'mouse' ? Mouse : Boxes
+              const dotTone =
+                view.identity.status === 'confirmed'
+                  ? 'success'
+                  : view.identity.status === 'identified'
+                    ? 'accent'
+                    : view.identity.status === 'ambiguous'
+                      ? 'warning'
+                      : 'neutral'
+              return (
+                <li key={view.deviceKey}>
+                  <button
+                    onClick={() => onNavigate('library')}
+                    className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-surface"
+                  >
+                    <span className="flex size-[26px] shrink-0 items-center justify-center rounded-[8px] border border-line bg-surface text-ink-2">
+                      <Icon className="size-3.5" />
                     </span>
-                    <span className="mt-0.5 block truncate text-[11px] text-ink-3">{device.connection}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-            {connected.length === 0 && <li className="px-2.5 py-2 text-[11px] text-ink-3">暂无已连接设备</li>}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <StatusDot tone={dotTone} />
+                        <span className="truncate text-caption font-medium text-ink">{view.brand}</span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11px] text-ink-3">{view.displayName}</span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+            {views.length === 0 && (
+              <li className="px-2.5 py-2 text-[11px] text-ink-3">{loading ? '正在只读枚举…' : '暂无真实 HID 设备'}</li>
+            )}
           </ul>
         </div>
       </nav>
@@ -71,12 +94,14 @@ export function Sidebar({ route, onNavigate }: { route: RouteId; onNavigate: (ro
       <div className="mt-3 rounded-[14px] border border-line bg-surface p-3">
         <div className="flex items-center gap-2 text-caption font-medium text-ink">
           <ShieldCheck className="size-4 text-success" />
-          只读优先策略
+          路线 A · 原厂 Hub 优先
         </div>
-        <p className="mt-1.5 text-[11px] leading-[16px] text-ink-3">未验证型号不进入写入路径；写入后必须回读确认。</p>
+        <p className="mt-1.5 text-[11px] leading-[16px] text-ink-3">
+          KM Hub 只读发现与型号匹配；参数调整交还原厂官方 Hub。
+        </p>
         <div className="mt-2 flex items-center gap-1 text-[11px] text-ink-3">
           <CircleHelp className="size-3.5" />
-          S5 身份注册 · 真实 HID 只读
+          S7 · 真实 HID 只读 + 隔离 Session
         </div>
       </div>
     </aside>

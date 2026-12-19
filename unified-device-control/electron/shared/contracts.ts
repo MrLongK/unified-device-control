@@ -290,6 +290,119 @@ export const identitySelectInputSchema = z
 
 export type IdentitySelectInput = z.infer<typeof identitySelectInputSchema>
 
+/* ---------------- S7：原厂 Hub 注册表与隔离控制器契约 ---------------- */
+
+export const hubEmbedStateSchema = z.enum(['verified', 'fallback-only'])
+export type HubEmbedState = z.infer<typeof hubEmbedStateSchema>
+
+export const hubModelSupportLevelSchema = z.enum(['webhid-filter-present', 'unconfirmed'])
+export type HubModelSupportLevel = z.infer<typeof hubModelSupportLevelSchema>
+
+export const hubLocalServiceStatusSchema = z.enum(['unconfirmed', 'required', 'not-required'])
+export type HubLocalServiceStatus = z.infer<typeof hubLocalServiceStatusSchema>
+
+export const hubWebHidFilterSchema = z
+  .object({
+    vendorId: z.number().int().min(0).max(0xffff),
+    productId: z.number().int().min(0).max(0xffff),
+    usagePage: z.number().int().min(0).max(0xffff).optional(),
+    usage: z.number().int().min(0).max(0xffff).optional(),
+  })
+  .strict()
+
+export type HubWebHidFilter = z.infer<typeof hubWebHidFilterSchema>
+
+export const hubModelSupportSchema = z
+  .object({
+    modelId: z.string().min(1),
+    displayName: z.string().min(1),
+    level: hubModelSupportLevelSchema,
+    filters: z.array(hubWebHidFilterSchema),
+    evidence: z.array(z.string()),
+    note: z.string(),
+  })
+  .strict()
+
+export type HubModelSupport = z.infer<typeof hubModelSupportSchema>
+
+export const hubLocalServiceNoteSchema = z
+  .object({
+    name: z.string().min(1),
+    status: hubLocalServiceStatusSchema,
+    observation: z.string(),
+  })
+  .strict()
+
+export type HubLocalServiceNote = z.infer<typeof hubLocalServiceNoteSchema>
+
+export const hubVerificationSchema = z
+  .object({
+    checkedAt: z.string(),
+    evidenceDoc: z.string(),
+    summary: z.string(),
+    evidence: z.array(z.string()),
+  })
+  .strict()
+
+export const hubEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    brand: z.string().min(1),
+    name: z.string().min(1),
+    origin: z.string().min(1),
+    url: z.string().min(1),
+    clientVersionObserved: z.string().min(1),
+    webhid: z
+      .object({
+        supported: z.boolean(),
+        origins: z.array(z.string()),
+        vendorIds: z.array(z.number().int().min(0).max(0xffff)),
+        filterEvidence: z.array(z.string()),
+      })
+      .strict(),
+    embed: z
+      .object({
+        state: hubEmbedStateSchema,
+        partition: z.string().min(1),
+        reason: z.string(),
+      })
+      .strict(),
+    models: z.array(hubModelSupportSchema),
+    localServices: z.array(hubLocalServiceNoteSchema),
+    externalFallback: z
+      .object({
+        method: z.literal('system-browser'),
+        notice: z.string(),
+      })
+      .strict(),
+    verification: hubVerificationSchema,
+  })
+  .strict()
+
+export type HubEntry = z.infer<typeof hubEntrySchema>
+
+export const hubEntriesSchema = z.array(hubEntrySchema)
+
+export const hubViewPhaseSchema = z.enum(['idle', 'loading', 'ready', 'fallback'])
+export type HubViewPhase = z.infer<typeof hubViewPhaseSchema>
+
+export const hubViewStateSchema = z
+  .object({
+    hubId: z.string().min(1).nullable(),
+    phase: hubViewPhaseSchema,
+    embedState: hubEmbedStateSchema.nullable(),
+    url: z.string().nullable(),
+    fallbackOpened: z.boolean(),
+    message: z.string(),
+    at: z.string(),
+  })
+  .strict()
+
+export type HubViewState = z.infer<typeof hubViewStateSchema>
+
+export const hubCommandInputSchema = z.object({ hubId: z.string().min(1) }).strict()
+export type HubCommandInput = z.infer<typeof hubCommandInputSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -309,6 +422,12 @@ export const IpcChannel = {
   hidChangedEvent: 'events:hid-changed',
   identityMap: 'identity:map',
   identitySelect: 'identity:select',
+  hubEntries: 'hub:entries',
+  hubState: 'hub:state',
+  hubOpen: 'hub:open',
+  hubOpenExternal: 'hub:open-external',
+  hubClose: 'hub:close',
+  hubStateChangedEvent: 'events:hub-state-changed',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

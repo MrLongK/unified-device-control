@@ -82,13 +82,14 @@ export class HubController {
         existing.window.show()
         existing.window.focus()
       }
+      const loading = existing.view.webContents.isLoading()
       this.emit({
         hubId: hub.id,
-        phase: 'ready',
+        phase: loading ? 'loading' : 'ready',
         embedState: hub.embed.state,
         url: existing.view.webContents.getURL() || hub.url,
         fallbackOpened: false,
-        message: `${hub.name} 已在隔离视图中打开`,
+        message: loading ? `${hub.name} 正在隔离视图中加载` : `${hub.name} 已在隔离视图中打开`,
         at: this.now(),
       })
       return

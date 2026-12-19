@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
-import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged } from './ipc'
+import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 import { CapabilityService } from './capability/service'
 import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
@@ -15,6 +15,7 @@ import { CompxMouseAdapter } from './adapters/atk/compx-mouse-adapter'
 import { CompxMouseHidTransport } from './adapters/atk/compx-mouse-transport'
 import { COMPX_REPORT_RATE_OPTIONS, reportRateToCode } from './adapters/atk/compx-mouse-protocol'
 import { runHubProbe } from './hub/probe'
+import { HubController } from './hub/controller'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -26,6 +27,7 @@ const s6MouseVerifyArg = process.argv.find((item) => item.startsWith('--s6-mouse
 const isS6MouseVerifyMode = s6MouseVerifyArg !== undefined
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
+const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
 let activeHid: HidWatcher | null = null
 
 function readArg(name: string): string | undefined {
@@ -43,7 +45,7 @@ const CAPTURE_SIZES = [
 const CAPTURE_THEMES = ['light', 'dark'] as const
 
 /** 组装运行时：S3 Mock 能力服务 + S4 真实 HID 只读监视（含设备锁登记）。 */
-function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: InterfaceLockManager; identity: IdentityService } {
+function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: InterfaceLockManager; identity: IdentityService; hub: HubController } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
   )
@@ -52,7 +54,9 @@ function createRuntime(): { service: CapabilityService; hid: HidWatcher; locks: 
   const service = new CapabilityService(registry, transport, broadcastDeviceEvent)
   const hid = new HidWatcher(() => enumerateHidRecords(), broadcastHidChanged, 4000, () => locks.states())
   const identity = new IdentityService(hid, new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json')))
-  return { service, hid, locks, identity }
+  const hub = new HubController()
+  hub.onStateChange(broadcastHubState)
+  return { service, hid, locks, identity, hub }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -258,6 +262,76 @@ async function runHubProbeMode(): Promise<void> {
   app.quit()
 }
 
+/**
+ * P2 入口回归 smoke：通过真实 preload → IPC（hub:open / hub:close）验证
+ * 官方 Hub 可在隔离 BaseWindow + WebContentsView 中加载、广播 ready/idle 状态并关闭。
+ * 不调用 requestDevice、不点击页面；页面若自动 open 设备属官方前端行为。
+ */
+async function runHubOpenSmokeMode(): Promise<void> {
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false })
+  try {
+    const readyDeadline = Date.now() + 15000
+    let apiReady = false
+    while (Date.now() < readyDeadline) {
+      if (window.webContents.isDestroyed()) break
+      try {
+        apiReady = (await window.webContents.executeJavaScript("typeof window.deviceAPI?.openHub === 'function'", true)) === true
+      } catch {
+        apiReady = false
+      }
+      if (apiReady) break
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    if (!apiReady) throw new Error('renderer preload API 未就绪')
+
+    const transitions: string[] = []
+    runtime.hub.onStateChange((state) => {
+      transitions.push(state.phase)
+    })
+
+    await window.webContents.executeJavaScript("window.deviceAPI.openHub('atk-hub')", true)
+    const loadDeadline = Date.now() + 30000
+    let state = runtime.hub.getState()
+    while (Date.now() < loadDeadline && state.phase !== 'ready' && state.phase !== 'fallback') {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      state = runtime.hub.getState()
+    }
+    const ready =
+      state.phase === 'ready' &&
+      state.embedState === 'verified' &&
+      state.hubId === 'atk-hub' &&
+      state.url === 'https://hub.atk.pro/'
+
+    let closedPhase: string | null = null
+    if (ready) {
+      await window.webContents.executeJavaScript("window.deviceAPI.closeHub('atk-hub')", true)
+      const closeDeadline = Date.now() + 10000
+      while (Date.now() < closeDeadline) {
+        const current = runtime.hub.getState()
+        if (current.phase === 'idle') {
+          closedPhase = current.phase
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    }
+    const ok = ready && closedPhase === 'idle'
+    process.stdout.write(
+      `HUB_OPEN_SMOKE=${JSON.stringify({ ok, hubId: state.hubId, phase: state.phase, embedState: state.embedState, url: state.url, message: state.message, transitions, closedPhase }, null, 2)}\n`,
+    )
+    if (!ok) process.exitCode = 1
+  } catch (error) {
+    process.stdout.write(`HUB_OPEN_SMOKE_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    process.exitCode = 2
+  } finally {
+    runtime.hub.closeAll()
+    if (!window.isDestroyed()) window.destroy()
+  }
+  app.quit()
+}
+
 async function runCaptureMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
@@ -325,6 +399,10 @@ void app.whenReady().then(async () => {
   }
   if (isHubProbeMode) {
     await runHubProbeMode()
+    return
+  }
+  if (isHubOpenSmokeMode) {
+    await runHubOpenSmokeMode()
     return
   }
   if (isCaptureMode) {

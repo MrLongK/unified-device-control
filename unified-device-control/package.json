@@ -24,6 +24,7 @@
     "s6:mouse-probe": "electron . --s6-mouse-probe",
     "smoke": "electron . --smoke",
     "hub:probe": "electron . --hub-probe",
+    "hub:open-smoke": "electron . --hub-open-smoke",
     "capture": "electron . --capture"
   },
   "dependencies": {

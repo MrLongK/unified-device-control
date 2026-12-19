@@ -3,6 +3,9 @@ import {
   appInfoSchema,
   deviceChangedEventSchema,
   getDeviceInputSchema,
+  hubCommandInputSchema,
+  hubEntrySchema,
+  hubViewStateSchema,
   identitySelectInputSchema,
   IpcChannel,
   mockScenarioSchema,
@@ -11,16 +14,19 @@ import {
   windowControlActionSchema,
   writeCapabilityInputSchema,
 } from '../shared/contracts'
-import type { DeviceChangedEvent, HidChangedEvent } from '../shared/contracts'
+import type { DeviceChangedEvent, HidChangedEvent, HubEntry, HubViewState } from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
 import type { HidWatcher } from './hid/watch'
 import type { IdentityService } from './identity/service'
+import type { HubController } from './hub/controller'
+import { HUB_ENTRIES } from './hub/registry'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 
 export interface IpcDependencies {
   service: CapabilityService
   hid: HidWatcher
   identity: IdentityService
+  hub: HubController
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -37,6 +43,20 @@ export function broadcastHidChanged(event: HidChangedEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IpcChannel.hidChangedEvent, payload)
   }
+}
+
+/** 原厂 Hub 运行状态广播（独立 BaseWindow 的状态变化同步到应用窗口）。 */
+export function broadcastHubState(state: HubViewState): void {
+  const payload = hubViewStateSchema.parse(state)
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.hubStateChangedEvent, payload)
+  }
+}
+
+function findRegisteredHub(hubId: string): HubEntry {
+  const entry = HUB_ENTRIES.find((item) => item.id === hubId)
+  if (!entry) throw new Error(`未登记的官方 Hub：${hubId}`)
+  return entry
 }
 
 /** 注册窄化 IPC：只有固定频道，参数与返回值都经 Zod 校验。 */
@@ -113,5 +133,28 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     const result = dependencies.identity.select(input)
     if (!result) throw new Error('设备不存在或已移除')
     return result
+  })
+
+  ipcMain.handle(IpcChannel.hubEntries, () => HUB_ENTRIES.map((entry) => hubEntrySchema.parse(entry)))
+
+  ipcMain.handle(IpcChannel.hubState, () => hubViewStateSchema.parse(dependencies.hub.getState()))
+
+  ipcMain.handle(IpcChannel.hubOpen, async (_event, raw: unknown) => {
+    const { hubId } = hubCommandInputSchema.parse(raw)
+    await dependencies.hub.open(findRegisteredHub(hubId))
+    return hubViewStateSchema.parse(dependencies.hub.getState())
+  })
+
+  ipcMain.handle(IpcChannel.hubOpenExternal, async (_event, raw: unknown) => {
+    const { hubId } = hubCommandInputSchema.parse(raw)
+    await dependencies.hub.openInBrowser(findRegisteredHub(hubId))
+    return hubViewStateSchema.parse(dependencies.hub.getState())
+  })
+
+  ipcMain.handle(IpcChannel.hubClose, (_event, raw: unknown) => {
+    const { hubId } = hubCommandInputSchema.parse(raw)
+    findRegisteredHub(hubId)
+    dependencies.hub.close(hubId)
+    return hubViewStateSchema.parse(dependencies.hub.getState())
   })
 }

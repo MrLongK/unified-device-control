@@ -5,6 +5,7 @@ import './styles/main.css'
 import { App } from './App'
 import { ThemeProvider, type ThemeMode } from './design-system/theme'
 import { DeviceStoreProvider } from './state/device-store'
+import { HubStoreProvider } from './state/hub-store'
 import { TooltipProvider } from './components/ui/tooltip'
 
 const params = new URLSearchParams(window.location.search)
@@ -22,7 +23,9 @@ createRoot(container).render(
       <ThemeProvider forcedMode={forcedTheme === 'system' ? undefined : forcedTheme}>
         <TooltipProvider delayDuration={160}>
           <DeviceStoreProvider>
-            <App capture={isCapture} initialRoute={params.get('route')} />
+            <HubStoreProvider>
+              <App capture={isCapture} initialRoute={params.get('route')} />
+            </HubStoreProvider>
           </DeviceStoreProvider>
         </TooltipProvider>
       </ThemeProvider>

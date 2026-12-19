@@ -29,12 +29,12 @@ export function TitleBar({ pageLabel, onOpenSettings }: { pageLabel: string; onO
 
       <div className="no-drag mx-auto hidden h-[28px] w-[300px] items-center gap-2 rounded-[9px] border border-line bg-surface-2/80 px-2.5 text-caption text-ink-3 md:flex">
         <Search className="size-3.5" />
-        <span className="flex-1 text-left">搜索设备、参数或配置…</span>
+        <span className="flex-1 text-left">搜索设备、型号或原厂 Hub…</span>
         <span className="rounded-[5px] border border-line-strong/70 bg-surface px-1 text-[10px] text-ink-3">Ctrl K</span>
       </div>
 
       <div className="no-drag ml-auto flex items-center gap-1">
-        <Badge tone="warning" className="mr-1 hidden sm:inline-flex">Mock 演示数据</Badge>
+        <Badge tone="accent" className="mr-1 hidden sm:inline-flex">只读发现 · 原厂 Hub</Badge>
         <Tooltip>
           <TooltipTrigger asChild>
             <IconButton aria-label="切换主题" onClick={toggle}>

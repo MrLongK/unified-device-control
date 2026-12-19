@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   deviceChangedEventSchema,
   hidChangedEventSchema,
+  hubViewStateSchema,
   IpcChannel,
   windowControlActionSchema,
 } from '../shared/contracts'
@@ -15,6 +16,8 @@ import type {
   HidChangedEvent,
   HidDiagnosticsSnapshot,
   HidDiscoverySnapshot,
+  HubEntry,
+  HubViewState,
   IdentityResult,
   MockScenario,
   ReadCapabilityInput,
@@ -37,6 +40,24 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.hidDiscovery) as Promise<HidDiscoverySnapshot>,
   refreshHidDiscovery: (): Promise<HidDiscoverySnapshot> =>
     ipcRenderer.invoke(IpcChannel.hidRefresh) as Promise<HidDiscoverySnapshot>,
+  listHubs: (): Promise<HubEntry[]> => ipcRenderer.invoke(IpcChannel.hubEntries) as Promise<HubEntry[]>,
+  getHubState: (): Promise<HubViewState> => ipcRenderer.invoke(IpcChannel.hubState) as Promise<HubViewState>,
+  openHub: (hubId: string): Promise<HubViewState> =>
+    ipcRenderer.invoke(IpcChannel.hubOpen, { hubId }) as Promise<HubViewState>,
+  openHubExternal: (hubId: string): Promise<HubViewState> =>
+    ipcRenderer.invoke(IpcChannel.hubOpenExternal, { hubId }) as Promise<HubViewState>,
+  closeHub: (hubId: string): Promise<HubViewState> =>
+    ipcRenderer.invoke(IpcChannel.hubClose, { hubId }) as Promise<HubViewState>,
+  onHubStateChanged: (listener: (state: HubViewState) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = hubViewStateSchema.safeParse(payload)
+      if (parsed.success) listener(parsed.data)
+    }
+    ipcRenderer.on(IpcChannel.hubStateChangedEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.hubStateChangedEvent, handler)
+    }
+  },
   onHidChanged: (listener: (event: HidChangedEvent) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
       const parsed = hidChangedEventSchema.safeParse(payload)

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "atk.example-adapter",
+  "name": "ATK Example Adapter",
+  "brand": "ATK",
+  "version": "1.0.0",
+  "description": "声明式适配器 manifest 示例（模板，非可安装适配器；仅用于演示字段与校验规则）",
+  "sourceUrl": "https://github.com/MrLongK/unified-device-control",
+  "driver": {
+    "kind": "builtin",
+    "id": "atk.rs7-rgb.keyboard"
+  },
+  "models": [
+    {
+      "modelId": "atk.aero-rs7-rgb",
+      "displayName": "ATK RS7 RGB",
+      "vendorId": 14139,
+      "productId": 4164
+    }
+  ],
+  "declaredCapabilities": [
+    {
+      "id": "keyboard.polling_rate",
+      "label": "回报率",
+      "access": "read-write"
+    }
+  ],
+  "requestedPermissions": ["identity", "display", "write"]
+}

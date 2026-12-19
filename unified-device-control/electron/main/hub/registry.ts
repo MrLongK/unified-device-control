@@ -35,6 +35,8 @@ export interface HubWebHidFilter {
 export interface HubModelSupport {
   modelId: string
   displayName: string
+  /** 连接方式（证据来源见 evidence/note；不凭猜测填写） */
+  connection: string
   level: HubModelSupportLevel
   filters: HubWebHidFilter[]
   evidence: string[]
@@ -108,6 +110,7 @@ export const ATK_HUB_ENTRY: OfficialHubEntry = {
     {
       modelId: 'atk.aero-rs7-rgb',
       displayName: 'ATK RS7 RGB（有线 USB）',
+      connection: 'USB 有线',
       level: 'webhid-filter-present',
       filters: [
         { vendorId: ATK_VENDOR_ID, productId: 0x1044, usagePage: 0xff60, usage: 0x61 },
@@ -123,6 +126,7 @@ export const ATK_HUB_ENTRY: OfficialHubEntry = {
     {
       modelId: 'atk.mouse-liekong-z1',
       displayName: 'ATK 烈空 Z1（经 8K 无线接收器）',
+      connection: '2.4G 无线（经 8K 接收器 0x101B）',
       level: 'unconfirmed',
       filters: [],
       evidence: [
@@ -136,6 +140,7 @@ export const ATK_HUB_ENTRY: OfficialHubEntry = {
     {
       modelId: 'atk.horizon',
       displayName: 'ATK Horizon',
+      connection: '待确认（官方前端登记 wired1K）',
       level: 'unconfirmed',
       filters: [],
       evidence: [

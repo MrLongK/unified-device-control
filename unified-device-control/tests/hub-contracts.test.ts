@@ -20,14 +20,33 @@ describe('S7 原厂 Hub 契约与注册表', () => {
     const rs7 = findHubForModel('atk.aero-rs7-rgb')
     expect(rs7?.hub.id).toBe('atk-hub')
     expect(rs7?.support.level).toBe('webhid-filter-present')
+    expect(rs7?.support.connection).toBe('USB 有线')
     expect(rs7?.support.filters).toEqual([
       { vendorId: 0x373b, productId: 0x1044, usagePage: 0xff60, usage: 0x61 },
     ])
     const z1 = findHubForModel('atk.mouse-liekong-z1')
     expect(z1?.support.level).toBe('unconfirmed')
+    expect(z1?.support.connection).toContain('2.4G')
     expect(z1?.support.filters).toEqual([])
     expect(findHubForModel('atk.horizon')?.support.level).toBe('unconfirmed')
+    expect(findHubForModel('atk.horizon')?.support.connection).toContain('wired1K')
     expect(findHubForModel('atk.unknown')).toBeUndefined()
+  })
+
+  it('注册表条目保持来源/白名单/分区/回退/证据字段完整', () => {
+    for (const hub of HUB_ENTRIES) {
+      expect(hub.origin.startsWith('https://')).toBe(true)
+      expect(hub.webhid.origins).toContain(hub.origin)
+      expect(hub.webhid.vendorIds.length).toBeGreaterThan(0)
+      expect(hub.embed.partition.startsWith('persist:')).toBe(false)
+      expect(hub.externalFallback.method).toBe('system-browser')
+      expect(hub.externalFallback.notice.length).toBeGreaterThan(0)
+      expect(hub.verification.evidence.length).toBeGreaterThan(0)
+      for (const model of hub.models) {
+        expect(model.connection.length).toBeGreaterThan(0)
+        expect(model.evidence.length).toBeGreaterThan(0)
+      }
+    }
   })
 
   it('registry 拒绝结构漂移、非法嵌入状态与额外字段', () => {

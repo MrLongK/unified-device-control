@@ -157,6 +157,7 @@ export function HubPage(): React.JSX.Element {
                           <div className="min-w-0">
                             <p className="text-caption font-medium text-ink">{model.displayName}</p>
                             <p className="mt-0.5 font-mono text-[10px] text-ink-3">{model.modelId}</p>
+                            <p className="mt-0.5 text-[11px] text-ink-3">连接方式：{model.connection}</p>
                           </div>
                           <Badge tone={SUPPORT_LEVEL_LABEL[model.level].tone}>{SUPPORT_LEVEL_LABEL[model.level].label}</Badge>
                         </div>

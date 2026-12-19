@@ -316,6 +316,7 @@ export const hubModelSupportSchema = z
   .object({
     modelId: z.string().min(1),
     displayName: z.string().min(1),
+    connection: z.string().min(1),
     level: hubModelSupportLevelSchema,
     filters: z.array(hubWebHidFilterSchema),
     evidence: z.array(z.string()),

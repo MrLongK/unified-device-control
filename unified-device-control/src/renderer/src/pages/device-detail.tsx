@@ -153,14 +153,9 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
 
   return (
     <SectionCard title="回报率" action={<Badge tone="success">写入已验证</Badge>}>
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-caption text-ink-3">当前</p>
-          <p className="mt-1 text-title font-semibold text-ink">{rate !== null ? `${rate} Hz` : '—'}</p>
-        </div>
-        <Badge tone={connected ? 'success' : 'neutral'}>
-          {connected ? '已连接' : item.connection === 'sleeping' ? '休眠' : '未连接'}
-        </Badge>
+      <div>
+        <p className="text-caption text-ink-3">当前</p>
+        <p className="mt-1 text-title font-semibold text-ink">{rate !== null ? `${rate} Hz` : '—'}</p>
       </div>
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="回报率档位">
         {RATE_OPTIONS.map((hz) => (

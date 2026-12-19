@@ -494,8 +494,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
         </div>
       )}
 
-      {trimmed.length > 0 && (
-        <div className="mb-5 rounded-[16px] border border-line bg-surface p-2 shadow-card" data-testid="catalog-search-results">
+      {trimmed.length > 0 ? (
+        <div className="rounded-[16px] border border-line bg-surface p-2 shadow-card" data-testid="catalog-search-results">
           {results.length === 0 ? (
             <p className="px-3 py-3 text-caption text-ink-3">没有匹配的设备或分组</p>
           ) : (
@@ -538,9 +538,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
             </ul>
           )}
         </div>
-      )}
-
-      {loading && devices.length === 0 ? (
+      ) : loading && devices.length === 0 ? (
         <div className="grid gap-5 md:grid-cols-2">
           {[0, 1].map((index) => (
             <div

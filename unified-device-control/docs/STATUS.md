@@ -131,3 +131,13 @@
 | 当前阻塞 | **E3/E4 需要无线鼠标在线/唤醒**（当前 `GetWirelessMouseOnline.status=0`，EEPROM 查询无响应）；这是物理条件，不是协议缺失 |
 | 门禁 | typecheck / lint / build 通过；`pnpm test` **51/51**（原 38 + 13 COMPX 固定向量/适配器单测） |
 | 下一步 | 负责人唤醒/打开鼠标（或确认鼠标电源/连接）后：先跑只读 `pnpm s6:mouse-probe` 得到配置块；再执行受控 `--s6-mouse-verify=<hz> --confirm-write` 完成写入→回读→重开→恢复原值；记录 HARDWARE-TEST-LOG 后更新能力 `verified` 与证据 `verified`（才允许 writeAllowed=true） |
+## 方向调整：路线 A · 统一入口 + 原厂 Hub（2026-12-19）
+
+| 项 | 状态 |
+| --- | --- |
+| 产品方向 | 负责人指令：第一阶段 = 统一入口 + 原厂 Hub；参数控制交由原厂 Hub |
+| S0–S5 | 保留（发现、身份、Mock、UI、IPC） |
+| S6 | **暂停主线**；代码/测试/证据保留；写入门禁 `writeAllowed=false` 不变 |
+| 真实设备写入 | 停止写入实验；本产品未向真实设备发送任何写入命令 |
+| 新主线 | S7：原厂 Hub 验证 → 界面调整 → Hub 注册表 → 回归验收（见 `docs/ROUTE-A.md`） |
+| 边界 | Renderer 不直连 Node/HID；Hub 独立会话最小权限；官方来源核验；外部浏览器回退 |

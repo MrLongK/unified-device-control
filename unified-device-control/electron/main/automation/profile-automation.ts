@@ -10,6 +10,8 @@
  */
 import type { ForegroundApp } from '../platform/foreground'
 
+export type { ForegroundApp }
+
 export const EXIT_BEHAVIORS = ['desktop', 'keep', 'restore'] as const
 export type ExitBehavior = (typeof EXIT_BEHAVIORS)[number]
 
@@ -133,31 +135,31 @@ export function foregroundKey(app: ForegroundTarget | null | undefined): string 
 }
 
 /**
- * 匹配前台应用与关联规则：
- * 1. 带 executablePath 的规则优先且要求完整路径一致（前台路径缺失时退回进程名）；
- * 2. 其余按进程名匹配；同类按配置顺序取第一条。
+ * 匹配前台应用与关联规则（两轮，路径优先）：
+ * 1. 第一轮：带 executablePath 且与前台可执行文件完整路径一致 → 直接命中（同名不同路径时优先精确路径规则）；
+ * 2. 第二轮：按进程名匹配；同类按配置顺序取第一条。
+ * 说明：进程名是必填主键，路径为可选精确线索。Windows 11 的 Notepad 等应用（System32 存根实际以
+ * WindowsApps 包路径运行）会导致“选择程序”得到的路径与前台进程路径不同，因此路径不匹配时仍回退按进程名命中。
  */
 export function matchAppLink(appLinks: readonly AppLink[], app: ForegroundTarget | null | undefined): AppLink | null {
   if (!app) return null
   const fgProcess = normalizeProcessName(app.processName)
   const fgPath = normalizeExecutablePath(app.executablePath)
   if (fgProcess.length === 0 && fgPath === null) return null
-  let nameOnly: AppLink | null = null
-  for (const rawLink of appLinks) {
-    const link: AppLink = {
-      ...rawLink,
-      processName: normalizeProcessName(rawLink.processName),
-      ...(rawLink.executablePath !== undefined ? { executablePath: normalizeExecutablePath(rawLink.executablePath) ?? undefined } : {}),
+
+  // 第一轮：精确路径命中优先
+  if (fgPath !== null) {
+    for (const rawLink of appLinks) {
+      const linkPath = normalizeExecutablePath(rawLink.executablePath)
+      if (linkPath !== null && linkPath === fgPath) return rawLink
     }
-    const linkPath = link.executablePath ?? null
-    if (linkPath !== null) {
-      const matched = fgPath !== null ? fgPath === linkPath : link.processName.length > 0 && fgProcess === link.processName
-      if (matched) return rawLink
-      continue
-    }
-    if (nameOnly === null && link.processName.length > 0 && fgProcess === link.processName) nameOnly = rawLink
   }
-  return nameOnly
+  // 第二轮：进程名匹配（含路径不匹配/前台路径缺失时的回退）
+  if (fgProcess.length === 0) return null
+  for (const rawLink of appLinks) {
+    if (normalizeProcessName(rawLink.processName) === fgProcess) return rawLink
+  }
+  return null
 }
 
 export interface DeviceProfileIndex {

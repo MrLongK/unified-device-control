@@ -80,12 +80,21 @@ describe('自动切换：归一化与匹配', () => {
     expect(DEFAULT_AUTOMATION_CONFIG).toMatchObject({ enabled: true, exitBehavior: 'desktop', devices: {} })
   })
 
-  it('匹配：优先完整路径；路径不匹配的同名进程不误命中；无路径规则按进程名', () => {
+  it('匹配：精确路径优先；路径不匹配时按进程名回退；无路径规则按进程名', () => {
     const links = makeConfig().devices[D]?.appLinks ?? []
     expect(matchAppLink(links, game)?.id).toBe('game')
     expect(matchAppLink(links, edge)?.id).toBe('edge')
-    expect(matchAppLink(links, { processName: 'game', executablePath: 'D:\\Other\\game.exe' })).toBeNull()
+    // Windows 11 Notepad 等：选择程序得到的 System32 路径与前台 WindowsApps 路径不同 → 回退按进程名命中
+    expect(matchAppLink(links, { processName: 'game', executablePath: 'D:\\Other\\game.exe' })?.id).toBe('game')
     expect(matchAppLink(links, { processName: 'game', executablePath: null })?.id).toBe('game')
+    // 同名不同路径且两条规则并存时：精确路径规则优先于仅进程名规则（与配置顺序无关）
+    const both = [
+      { id: 'by-name', processName: 'game', profileId: 'p-work' },
+      { id: 'by-path', processName: 'game', executablePath: 'C:\\Games\\Game\\Game.exe', profileId: 'p-gaming' },
+    ]
+    expect(matchAppLink(both, game)?.id).toBe('by-path')
+    expect(matchAppLink(both, { processName: 'game', executablePath: 'D:\\Other\\game.exe' })?.id).toBe('by-name')
+    expect(matchAppLink(links, { processName: 'unknown', executablePath: 'C:\\Other\\x.exe' })).toBeNull()
     expect(matchAppLink(links, null)).toBeNull()
     expect(foregroundKey(edge)).toBe('msedge|c:/program files (x86)/microsoft/edge/application/msedge.exe')
     expect(foregroundKey(null)).toBe('')

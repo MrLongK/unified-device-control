@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow } from 'electron'
-import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged, broadcastCatalogChanged } from './ipc'
+import { app, BrowserWindow, Menu, Tray, nativeImage, type NativeImage, type MenuItemConstructorOptions } from 'electron'
+import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged, broadcastCatalogChanged, broadcastSettingsChanged } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 import { CapabilityService } from './capability/service'
 import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
@@ -37,6 +37,11 @@ import { ProfileStore } from './profile/store'
 import { CatalogService } from './catalog/service'
 import { CatalogStore } from './catalog/store'
 import { MODEL_RULES } from './identity/rules'
+import { AppSettingsStore } from './platform/app-settings-store'
+import { AutoStartController } from './platform/auto-start'
+import { createForegroundDetector } from './platform/foreground'
+import { createElectronTrayAdapter, TrayController } from './platform/tray'
+import { AutomationRuntime } from './automation/runtime'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -58,8 +63,66 @@ const dataDirArg = process.argv.find((item) => item.startsWith('--data-dir='))?.
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
 const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
+const isHiddenLaunch = process.argv.includes('--hidden')
+/** 所有 CLI/自检模式：不参与单实例锁、不创建托盘、不启动自动切换。 */
+const isCliMode =
+  isEnumerateMode ||
+  isSmokeMode ||
+  isCaptureMode ||
+  isDiscoverMode ||
+  isIdentityMode ||
+  isS6MouseProbeMode ||
+  isS6MouseVerifyMode ||
+  isS6KeyboardProbeMode ||
+  isS6KeyboardVerifyMode ||
+  isKeyboardUiSmokeMode ||
+  isUiRoutesSmokeMode ||
+  isProfileSmokeMode ||
+  isCatalogUiSmokeMode ||
+  isCatalogPersistCheckMode ||
+  isHubProbeMode ||
+  isHubOpenSmokeMode
+
+// --data-dir 在单实例锁之前生效：不同数据目录的实例互不干扰，测试不污染真实 userData
+if (dataDirArg) {
+  try {
+    mkdirSync(dataDirArg, { recursive: true })
+    app.setPath('userData', dataDirArg)
+  } catch {
+    // 无效 --data-dir 时回退默认 userData
+  }
+}
+
 let activeHid: HidWatcher | null = null
 let activeProfiles: ProfileService | null = null
+let activeWindow: BrowserWindow | null = null
+let activeSettings: AppSettingsStore | null = null
+let trayController: TrayController | null = null
+let automationRuntime: AutomationRuntime | null = null
+let isQuitting = false
+let gotSingleInstanceLock = true
+
+/** 正常模式启动最早处取单实例锁；CLI/自检模式不等锁。 */
+if (!isCliMode) {
+  gotSingleInstanceLock = app.requestSingleInstanceLock()
+  if (!gotSingleInstanceLock) app.quit()
+}
+
+function showMainWindow(): void {
+  if (activeWindow && !activeWindow.isDestroyed()) {
+    if (activeWindow.isMinimized()) activeWindow.restore()
+    activeWindow.show()
+    activeWindow.focus()
+    return
+  }
+  createWindow({ show: true })
+}
+
+/** 档案变化：广播给界面并让自动切换重建索引（可能触发桌面默认/关联变更）。 */
+function handleProfileChanged(deviceKey: string): void {
+  broadcastProfileChanged(deviceKey)
+  if (automationRuntime) void automationRuntime.onProfilesChanged()
+}
 
 function readArg(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -86,6 +149,7 @@ function createRuntime(): {
   keyboard: KeyboardControlService
   profiles: ProfileService
   catalog: CatalogService
+  settings: AppSettingsStore
 } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
@@ -109,9 +173,10 @@ function createRuntime(): {
     store: new ProfileStore(app.getPath('userData')),
     identity,
     keyboard,
-    emit: broadcastProfileChanged,
+    emit: handleProfileChanged,
   })
   profileService = profiles
+  const settings = new AppSettingsStore(app.getPath('userData'))
   const catalog = new CatalogService(new CatalogStore(app.getPath('userData')), broadcastCatalogChanged)
   const hub = new HubController()
   hub.onStateChange(broadcastHubState)
@@ -123,7 +188,7 @@ function createRuntime(): {
     assets: new HubAssetService(),
     presence: new DevicePresenceStore(join(app.getPath('userData'), 'device-presence.json')),
   })
-  return { service, hid, locks, identity, hub, showcase, keyboard, profiles, catalog }
+  return { service, hid, locks, identity, hub, showcase, keyboard, profiles, catalog, settings }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -144,9 +209,34 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
     },
   })
 
+  activeWindow = window
+
   if (options.show ?? false) {
     window.once('ready-to-show', () => window.show())
   }
+
+  // 关闭窗口 → 隐藏到托盘（closeToTray 默认 true）；真正退出走托盘“退出”/before-quit。
+  // closeToTray=false：不隐藏，标记退出并让窗口关闭（window-all-closed 清理并 app.quit），避免无窗口后台常驻。
+  window.on('close', (event) => {
+    if (isQuitting) return
+    if (trayController?.created && activeSettings?.get().closeToTray) {
+      event.preventDefault()
+      window.hide()
+      return
+    }
+    isQuitting = true
+  })
+  // 最小化 → 收起到托盘（minimizeToTray 默认 true）。
+  // Electron 的 minimize 事件不带可取消的 event（无法 preventDefault）：先最小化再隐藏；
+  // 托盘“显示”时 showMainWindow 会 restore + show + focus。
+  window.on('minimize', () => {
+    if (trayController?.created && activeSettings?.get().minimizeToTray) {
+      window.hide()
+    }
+  })
+  window.on('closed', () => {
+    if (activeWindow === window) activeWindow = null
+  })
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devServerUrl) {
@@ -732,6 +822,15 @@ async function runCatalogUiSmokeMode(): Promise<void> {
   const check = (id: string, ok: boolean, detail?: string): void => {
     checks.push({ id, ok, ...(detail !== undefined ? { detail } : {}) })
   }
+  /** 轮询等待页面条件成立（避免固定延时与退出动画/异步 IPC 时序冲突）。 */
+  const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 3000): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (await predicate()) return true
+      await pause(100)
+    }
+    return false
+  }
   const setSearchInput = (value: string): Promise<boolean> =>
     exec<boolean>(`(() => {
       const input = document.querySelector('input[aria-label="搜索设备或分组"]')
@@ -929,7 +1028,18 @@ async function runCatalogUiSmokeMode(): Promise<void> {
     await setSearchInput('我的')
     await pause(450)
     await clickSearchResult('我的 RS7')
-    await pause(900)
+    const detailOpening = async (): Promise<boolean> => {
+      try {
+        return await exec<boolean>(`(() => {
+          const h1 = document.querySelector('main h1')
+          return !!h1 && (h1.textContent || '').trim() === '设备详情' && (document.body.innerText || '').includes('我的 RS7')
+        })()`)
+      } catch {
+        return false
+      }
+    }
+    const autoOpened = await waitFor(detailOpening, 4000)
+    if (!autoOpened) await pause(200)
     const opened = await exec<{ text: string; head: string; hubButtons: number; hzButtons: string[] }>(`(() => {
       const text = document.body.innerText
       return {
@@ -944,13 +1054,38 @@ async function runCatalogUiSmokeMode(): Promise<void> {
 
     // 设置：搜索开关反映已保存值；通过 UI 切换 autoExpand → 重载后保持
     await load('settings')
-    const switchesBefore = await exec<string[]>(`Array.from(document.querySelectorAll('button[role="switch"]')).map((s) => s.getAttribute('aria-checked'))`)
-    check('settings reflect saved', switchesBefore.length === 2 && switchesBefore[0] === 'true' && switchesBefore[1] === 'true', JSON.stringify(switchesBefore))
-    await exec(`(() => { const list = document.querySelectorAll('button[role="switch"]'); if (list[0]) list[0].click(); return true })()`)
+    const switchesBefore = await exec<{ expand: string | null; open: string | null; autoStart: string | null; minimizeToTray: string | null; closeToTray: string | null; automation: string | null }>(`(() => {
+      const read = (label) => { const el = document.querySelector('button[role="switch"][aria-label="' + label + '"]'); return el ? el.getAttribute('aria-checked') : null }
+      return {
+        expand: read('搜索时展开分组'),
+        open: read('搜索时打开设备页'),
+        autoStart: read('开机启动'),
+        minimizeToTray: read('最小化到托盘'),
+        closeToTray: read('关闭窗口时最小化到托盘'),
+        automation: read('自动切换'),
+      }
+    })()`)
+    check(
+      'settings reflect saved',
+      switchesBefore.expand === 'true' && switchesBefore.open === 'true',
+      JSON.stringify(switchesBefore),
+    )
+    check(
+      'platform switches present',
+      switchesBefore.autoStart === 'false' &&
+        switchesBefore.minimizeToTray === 'true' &&
+        switchesBefore.closeToTray === 'true' &&
+        switchesBefore.automation === 'true',
+      JSON.stringify(switchesBefore),
+    )
+    await exec(`(() => { const el = document.querySelector('button[role="switch"][aria-label="搜索时展开分组"]'); if (el) el.click(); return true })()`)
     await pause(600)
     await load('settings')
-    const switchesAfter = await exec<string[]>(`Array.from(document.querySelectorAll('button[role="switch"]')).map((s) => s.getAttribute('aria-checked'))`)
-    check('settings toggle persisted', switchesAfter[0] === 'false' && switchesAfter[1] === 'true', JSON.stringify(switchesAfter))
+    const switchesAfter = await exec<{ expand: string | null; open: string | null }>(`(() => {
+      const read = (label) => { const el = document.querySelector('button[role="switch"][aria-label="' + label + '"]'); return el ? el.getAttribute('aria-checked') : null }
+      return { expand: read('搜索时展开分组'), open: read('搜索时打开设备页') }
+    })()`)
+    check('settings toggle persisted', switchesAfter.expand === 'false' && switchesAfter.open === 'true', JSON.stringify(switchesAfter))
 
     // 设备库：显示全部真实 HID（含未识别/未登记）与支持标签；自定义名称生效
     await load('library')
@@ -1260,20 +1395,132 @@ void app.whenReady().then(async () => {
     await runSmokeMode()
     return
   }
+  if (!gotSingleInstanceLock) return
   const runtime = createRuntime()
   activeHid = runtime.hid
   activeProfiles = runtime.profiles
-  registerIpcHandlers(runtime)
-  createWindow({ show: true })
+  activeSettings = runtime.settings
+  const settings = runtime.settings.get()
+
+  // 开机自启动：默认关闭；仅当设置为开启时幂等同步一次（不写 false 的登录项）
+  const autoStart = new AutoStartController(app, {
+    platform: process.platform,
+    execPath: process.execPath,
+    appPath: app.getAppPath(),
+    isPackaged: app.isPackaged,
+    extraArgs: ['--hidden'],
+  })
+  const applyAutoStart = (enabled: boolean): { ok: boolean; error?: string } => {
+    const result = autoStart.apply(enabled)
+    const log = JSON.stringify({ enabled, ok: result.ok, openAtLogin: result.openAtLogin, error: result.error ?? null })
+    process.stdout.write(`AUTOSTART_APPLY=${log}\n`)
+    return result.ok ? { ok: true } : { ok: false, error: result.error ?? '开机启动设置失败' }
+  }
+  if (settings.autoStart) {
+    const sync = autoStart.apply(true)
+    process.stdout.write(`AUTOSTART_SYNC=${JSON.stringify({ ok: sync.ok, openAtLogin: sync.openAtLogin, error: sync.error ?? null })}\n`)
+  }
+
+  // 托盘：图标不可用/创建失败时降级（closeToTray/minimizeToTray 自动失效）
+  const iconPath = app.isPackaged ? join(process.resourcesPath, 'tray-icon.png') : join(app.getAppPath(), 'resources', 'tray-icon.png')
+  const tray = new TrayController({
+    iconPath,
+    language: settings.language,
+    tooltip: 'KM Hub',
+    onShow: showMainWindow,
+    onQuit: () => {
+      isQuitting = true
+      app.quit()
+    },
+    adapter: createElectronTrayAdapter({
+      Tray: class extends Tray {
+        constructor(image: unknown) {
+          super(image as NativeImage)
+        }
+      },
+      Menu: {
+        buildFromTemplate: (template: unknown[]) => Menu.buildFromTemplate(template as MenuItemConstructorOptions[]),
+      },
+      nativeImage,
+    }),
+    onError: (error) => {
+      process.stdout.write(`TRAY_ERROR=${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n`)
+    },
+  })
+  const trayReady = tray.create()
+  trayController = tray
+  process.stdout.write(`TRAY_CREATED=${JSON.stringify({ created: trayReady, iconPath, language: settings.language })}\n`)
+
+  // 前台自动切换：仅当 automation.enabled 且存在设备条目时启动轮询
+  const foregroundDetector = createForegroundDetector({
+    onError: (error) => {
+      process.stdout.write(`AUTOMATION_DETECT_ERROR=${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n`)
+    },
+  })
+  const automation = new AutomationRuntime({
+    profiles: runtime.profiles,
+    detectForeground: () => foregroundDetector.detect(),
+    own: { execPath: process.execPath },
+    onError: (error) => {
+      process.stdout.write(`AUTOMATION_ERROR=${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n`)
+    },
+    onDecision: (decision) => {
+      process.stdout.write(`AUTOMATION_DECISION=${JSON.stringify({
+        filtered: decision.filtered ?? null,
+        foregroundKey: decision.foregroundKey,
+        appLinkId: decision.appLinkId,
+        switches: decision.switches.map((item) => ({ deviceKey: item.deviceKey, profileId: item.profileId, reason: item.reason })),
+        skipped: decision.skipped,
+      })}\n`)
+    },
+  })
+  automationRuntime = automation
+
+  registerIpcHandlers({
+    ...runtime,
+    applyAutoStart,
+    notifyAutomationManual: (deviceKey: string, profileId: string) => {
+      automation.manualSwitch(deviceKey, profileId)
+    },
+  })
+
+  // 设置变化：广播给界面、更新托盘语言、重配自动切换（启停/间隔/关联）
+  runtime.settings.subscribe((next) => {
+    broadcastSettingsChanged(next)
+    tray.updateLanguage(next.language)
+    if (automationRuntime) void automationRuntime.reconfigure(next)
+  })
+
+  createWindow({ show: !isHiddenLaunch })
   runtime.profiles.startPeriodicBackups()
   void runtime.hid.start().then(() => runtime.profiles.syncAllConnected())
+  void automation.initialize(settings).catch((error: unknown) => {
+    process.stdout.write(`AUTOMATION_INIT_ERROR=${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n`)
+  })
+  app.on('second-instance', () => showMainWindow())
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true })
+    else showMainWindow()
   })
+  process.stdout.write(`APP_READY=${JSON.stringify({ hidden: isHiddenLaunch, automationEnabled: settings.automation.enabled, automationDevices: Object.keys(settings.automation.devices).length, pollMs: settings.foregroundPollMs })}\n`)
 })
 
 app.on('window-all-closed', () => {
+  // 托盘存在且非真正退出：窗口隐藏后保持后台运行（HID 监测/自动切换/备份继续）
+  if (trayController?.created && !isQuitting) return
+  automationRuntime?.stop()
   activeHid?.stop()
   activeProfiles?.stop()
+  trayController?.destroy()
+  trayController = null
   if (process.platform !== 'darwin' && !isHubProbeMode) app.quit()
+})
+
+app.on('before-quit', () => {
+  isQuitting = true
+  automationRuntime?.stop()
+  activeHid?.stop()
+  activeProfiles?.stop()
+  trayController?.destroy()
+  trayController = null
 })

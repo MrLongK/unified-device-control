@@ -4,6 +4,7 @@ import {
   deviceChangedEventSchema,
   hidChangedEventSchema,
   profileChangedEventSchema,
+  settingsChangedEventSchema,
   hubViewStateSchema,
   IpcChannel,
   windowControlActionSchema,
@@ -40,6 +41,11 @@ import type {
   ProfileSetValueInput,
   ProfilesSnapshot,
   ReadCapabilityInput,
+  AppSettings,
+  PickedExecutable,
+  SettingsChangedEvent,
+  SettingsPatch,
+  SettingsUpdateResult,
   WriteAndVerifyResult,
   WriteCapabilityInput,
 } from '../shared/contracts'
@@ -179,6 +185,21 @@ const deviceAPI = {
       ipcRenderer.removeListener(IpcChannel.profileChangedEvent, handler)
     }
   },
+  getSettings: (): Promise<AppSettings> => ipcRenderer.invoke(IpcChannel.settingsGet) as Promise<AppSettings>,
+  updateSettings: (patch: SettingsPatch): Promise<SettingsUpdateResult> =>
+    ipcRenderer.invoke(IpcChannel.settingsUpdate, patch) as Promise<SettingsUpdateResult>,
+  onSettingsChanged: (listener: (event: SettingsChangedEvent) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = settingsChangedEventSchema.safeParse(payload)
+      if (parsed.success) listener(parsed.data)
+    }
+    ipcRenderer.on(IpcChannel.settingsChangedEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.settingsChangedEvent, handler)
+    }
+  },
+  pickExecutable: (): Promise<PickedExecutable | null> =>
+    ipcRenderer.invoke(IpcChannel.automationPickExecutable) as Promise<PickedExecutable | null>,
   mock: {
     setScenario: (scenario: MockScenario): Promise<void> =>
       ipcRenderer.invoke(IpcChannel.mockSetScenario, scenario) as Promise<void>,

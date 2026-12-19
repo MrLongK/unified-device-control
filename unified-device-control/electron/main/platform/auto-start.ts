@@ -65,10 +65,17 @@ export class AutoStartController {
     private readonly context: AutoStartLaunchContext,
   ) {}
 
+  /** Windows 回读查询参数：与写入的 path/args 完全一致（否则 Electron 按默认 argv 比较会误报未写入）。 */
+  private queryOptions(): { path?: string; args?: string[] } {
+    if (this.context.platform !== 'win32') return {}
+    const built = buildLoginItemSettings(true, this.context)
+    return { ...(built.path !== undefined ? { path: built.path } : {}), ...(built.args !== undefined ? { args: built.args } : {}) }
+  }
+
   /** 读取当前登录项状态；读取失败返回 false 并带错误信息。 */
   read(): { openAtLogin: boolean; error?: string } {
     try {
-      return { openAtLogin: this.api.getLoginItemSettings().openAtLogin === true }
+      return { openAtLogin: this.api.getLoginItemSettings(this.queryOptions()).openAtLogin === true }
     } catch (error) {
       return { openAtLogin: false, error: error instanceof Error ? error.message : String(error) }
     }

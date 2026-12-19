@@ -9,6 +9,8 @@ import { Segmented, SegmentedItem, Tabs } from '../components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog'
 import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
+import { AutomationDeviceCard, AutomationGlobalCard } from '../components/app/automation-panel'
+import { useAppSettings } from '../state/settings-store'
 import type {
   ProfileActionResult,
   ProfileBackupEntry,
@@ -64,6 +66,7 @@ export function ProfilesPage(): React.JSX.Element {
   const [restoreTarget, setRestoreTarget] = useState<ProfileBackupEntry | null>(null)
   const [retainDraft, setRetainDraft] = useState('7')
   const [showAllBackups, setShowAllBackups] = useState(false)
+  const { settings, saving: settingsSaving, issue: settingsIssue, update: updateSettings } = useAppSettings()
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -165,6 +168,12 @@ export function ProfilesPage(): React.JSX.Element {
         </div>
       )}
 
+      {settings && (
+        <div className="mb-5">
+          <AutomationGlobalCard settings={settings} saving={settingsSaving} issue={settingsIssue} onSave={updateSettings} />
+        </div>
+      )}
+
       <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 space-y-6 xl:col-span-9">
           {snapshot === null ? (
@@ -251,6 +260,10 @@ export function ProfilesPage(): React.JSX.Element {
                         </Button>
                       )}
                     </div>
+                  )}
+
+                  {settings && (
+                    <AutomationDeviceCard device={device} settings={settings} saving={settingsSaving} onSave={updateSettings} />
                   )}
 
                   <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">

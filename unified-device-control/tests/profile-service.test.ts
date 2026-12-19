@@ -332,4 +332,84 @@ describe('C1 ProfileService（伪键盘/伪身份，不触达真实设备）', (
     expect(retried.ok).toBe(true)
     expect(keyboard.value).toBe(2000)
   })
+
+  describe('激活：自动切换专用 activateForAutomation', () => {
+    it('已连接：切到目标配置并写入成功；不生成更改时备份', async () => {
+      const keyboard = new FakeKeyboard()
+      const { service, emitted } = createService(keyboard, true)
+      await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+      const created = await service.create(RS7_KEY, '竞技')
+      const gaming = created.snapshot.devices.find((item) => item.deviceKey === RS7_KEY)?.profiles.find((p) => p.name === '竞技')
+      expect(gaming).toBeDefined()
+      await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 1000 })
+      const before = await service.snapshot()
+      const backupsBefore = before.backups.length
+      const beforeWrites = keyboard.writes.length
+      const ok = await service.activateForAutomation(RS7_KEY, gaming?.id ?? '')
+      expect(ok).toBe(true)
+      expect(keyboard.value).toBe(2000)
+      expect(keyboard.writes.slice(beforeWrites)).toEqual([2000])
+      const after = await service.snapshot()
+      const active = activeProfile(after)
+      expect(active.name).toBe('竞技')
+      expect(active.status).toBe('applied')
+      expect(active.value).toMatchObject({ value: 2000, sync: 'applied' })
+      expect(after.backups.length).toBe(backupsBefore)
+      expect(emitted).toContain(RS7_KEY)
+    })
+
+    it('已连接但写入失败：返回 false，活动配置回退到切换前', async () => {
+      const keyboard = new FakeKeyboard()
+      const { service } = createService(keyboard, true)
+      await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+      const created = await service.create(RS7_KEY, '竞技')
+      const gaming = created.snapshot.devices.find((item) => item.deviceKey === RS7_KEY)?.profiles.find((p) => p.name === '竞技')
+      await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 1000 })
+      keyboard.mode = 'mismatch'
+      const ok = await service.activateForAutomation(RS7_KEY, gaming?.id ?? '')
+      expect(ok).toBe(false)
+      const after = await service.snapshot()
+      expect(activeProfile(after).name).toBe('默认配置')
+      expect(keyboard.value).toBe(1000)
+    })
+
+    it('未连接：本地切换（值等待同步）返回 true，不写设备', async () => {
+      const keyboard = new FakeKeyboard()
+      const { service } = createService(keyboard, false)
+      const saved = await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+      expect(saved.ok).toBe(true)
+      const created = await service.create(RS7_KEY, '竞技')
+      const gaming = created.snapshot.devices.find((item) => item.deviceKey === RS7_KEY)?.profiles.find((p) => p.name === '竞技')
+      expect(gaming).toBeDefined()
+      const ok = await service.activateForAutomation(RS7_KEY, gaming?.id ?? '')
+      expect(ok).toBe(true)
+      expect(keyboard.writes).toEqual([])
+      const after = await service.snapshot()
+      expect(activeProfile(after).name).toBe('竞技')
+      expect(activeProfile(after).status).toBe('pending')
+      expect(activeProfile(after).value).toMatchObject({ value: 2000, sync: 'pending' })
+    })
+
+    it('已是活动配置且无待同步值：返回 true 不写入', async () => {
+      const keyboard = new FakeKeyboard()
+      const { service } = createService(keyboard, true)
+      await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+      const snap = await service.snapshot()
+      const activeId = snap.devices.find((item) => item.deviceKey === RS7_KEY)?.activeProfileId ?? ''
+      const beforeWrites = keyboard.writes.length
+      expect(await service.activateForAutomation(RS7_KEY, activeId)).toBe(true)
+      expect(keyboard.writes.length).toBe(beforeWrites)
+    })
+
+    it('未知设备/未知配置：返回 false 且不改变活动配置', async () => {
+      const keyboard = new FakeKeyboard()
+      const { service } = createService(keyboard, true)
+      await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+      expect(await service.activateForAutomation('hid:unknown', 'p')).toBe(false)
+      expect(await service.activateForAutomation(RS7_KEY, 'profile-missing')).toBe(false)
+      const after = await service.snapshot()
+      expect(activeProfile(after).name).toBe('默认配置')
+      expect(keyboard.writes).toEqual([2000])
+    })
+  })
 })

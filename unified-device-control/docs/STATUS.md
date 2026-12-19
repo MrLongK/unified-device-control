@@ -2,11 +2,24 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **D1 设备管理完成 + C1/S6-R1 缺陷修复完成**（自定义名称/分组/排序/折叠/搜索定位；配置档案、自动保存与写入、备份恢复；RS7 四档回报率均经真机 E4 验证）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口；平台模块（exec-platform 波次一）已交付独立模块，共享接线待波次二 |
-| 更新时间 | 2026-12-20（D1 + C1 修复 + 平台模块集成中） |
+| 当前阶段 | **平台波次二接线与真机验证完成（P1/C2：托盘/关闭最小化/开机自启动/前台自动切换/设置页/配置中心自动切换区）**；D1 设备管理完成、C1/S6-R1 缺陷修复完成；S6 已解冻；S7 原厂 Hub 保留为补充/回退入口；i18n/打包并行接线中 |
+| 更新时间 | 2026-12-20（平台波次二完成，待 lead 复核提交） |
 | 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write`/`keyboard:lighting-read` IPC 与设备详情页“回报率”“灯光”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`。随后整理全部页面文案与信息层级：去掉实现细节、证据与长说明，状态改为短标签，原「设置与诊断」拆为「设置」+「诊断」；`pnpm test` **98/98**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`ui:routes-smoke`（9 页逐页加载，0 控制台错误）、`hid:discover` 通过；鼠标 Z1 仍休眠离线。随后完成 C1 配置档案：`ProfileStore`（本地 JSON + 备份）、`ProfileService`（自动保存/自动写入/同步状态/重连补同步/导入导出/恢复）、`profile:*` IPC 与 preload、真实「配置中心」页、设备详情回报率“选择即保存并写入”；`pnpm test` **114/114**（18 文件），`profile:smoke` 真实设备通过（1000→2000→回读→1000，备份 2 份），`ui:routes-smoke` 9 页通过；详见 `docs/C1-PROFILES.md` |
 | 阶段结论 | 在 C1/S6-R1 基础上完成 D1：`catalog.json` 目录存储（分组图标/颜色/顺序/折叠覆盖、自定义名称、设备归属与排序、搜索偏好）、`catalog:*` IPC/preload、设备页分组 UI（新建/编辑/删除分组、拖拽排序与移动、卡片重命名/移动、折叠、搜索与定位、高亮）、设置页搜索开关、侧栏/标题栏/详情/设备库自定义名称；并修复 lead 实测缺陷：P1 恢复备份丢失目标（先校验读入内存再恢复前备份）、配置档案标签（最多 2 个）、备份列表默认 5 条/展开、保留份数显式保存、灯光原始值标注、重复「打开原厂 Hub」去重、侧栏品牌重复、设备库全量 HID + 支持标签、F9 断连文案、F10 移除 syncing、F11 导入大小/字段限制；F1 按 lead 四档真机 E4 结果保持 1000/2000/4000/8000。`--data-dir` 已生效；`pnpm test` **204/204**（27 文件），typecheck/lint/build/smoke、`ui:routes-smoke`、`keyboard:ui-smoke`、`catalog:ui-smoke`（18 项全部通过）、`--catalog-persist-check`（重启后持久化 ok）通过；详见 `docs/DEVICE-MANAGEMENT.md`、`docs/FIXES-2026-12-19.md` |
-| 下一阶段 | lead 复核后提交并交 exec-platform 波次二接线（托盘/自启动/自动切换/设置）；鼠标 Z1 唤醒后 E3/E4；适配器体系、资源中心与多语言、安装包 |
+| 阶段结论 | **平台波次二（exec-platform）**：classifyForeground（self/desktop/app）防误切；托盘 TrayController（四语言、失败降级、resources/tray-icon.png）；closeToTray/minimizeToTray/--hidden/单实例；开机自启动（AutoStartController，回读带 path/args 修复，真机 HKCU Run 开→关并清理）；AutomationRuntime + ProfileService.activateForAutomation（不生成更改备份、未连接本地切换、失败回退、每设备 10s 冷却）；设置/自动切换契约与 IPC/preload（严格 Zod + validateSettingsPatch，内部 schemaVersion 不下发）；设置页真实开关（开机启动/最小化到托盘/关闭到托盘/自动切换）；配置中心「自动切换」总卡片 + 每设备卡片（桌面默认/关联应用/添加应用「选择程序」）；catalog:ui-smoke autoOpen 等待改轮询后 3/3 通过；导入/导出默认目录改为「文档」。真机证据：关闭→隐藏(4 进程存活)/第二实例唤起；closeToTray=false 关闭→真退出(0 进程)；Notepad→「竞技」2000 applied（app-linked，备份数不变）；KM Hub 自身→self 跳过保持 2000；未关联应用/任务栏→exit-desktop 回「默认配置」1000 applied；手动应用保持（manual-override）且切窗释放；关闭自动切换→轮询停止（活动保持 2000），重开恢复；重启持久化；--hidden 隐藏运行且自动切换生效；开机启动注册表值 electron.exe + 工程目录 + --hidden 开→关清理。详见 [docs/PLATFORM-AUTOMATION.md](PLATFORM-AUTOMATION.md) |
+| 下一阶段 | lead 复核提交平台波次二与 i18n 收口（复跑全仓 typecheck/lint/test）；鼠标 Z1 唤醒后 E3/E4；适配器体系、资源中心与多语言、安装包 |
+
+## 平台波次二结果（2026-12-20 实测）
+
+| 项 | 结果 |
+| --- | --- |
+| 托盘/关闭/最小化 | 托盘创建 TRAY_CREATED.created=true（图标 resources/tray-icon.png）；标题栏关闭→窗口隐藏、4 个 electron 进程存活；第二实例→原窗口 visible=true（单实例）；最小化→隐藏且前台转 Notepad；closeToTray=false 关闭→0 进程真退出（随后恢复 true） |
+| 托盘点击/菜单 | 托盘菜单真实鼠标点击**未验证**：本机通知区域被 BitDock（BitTrayBlock）接管不可定位；菜单/语言/回调由 tests/tray.test.ts 8 项覆盖；「显示」用第二实例（同一 showMainWindow）验证；「退出」用 closeToTray=false 真退出链验证 |
+| 自动切换（真机 RS7） | Notepad→竞技 2000 app-linked/applied；KM Hub 自身→self 跳过；DSH NEXT/任务栏→exit-desktop 回默认 1000；备份数不因自动切换增加；手动应用→manual-override 保持、切窗释放；关闭自动切换→无轮询（保持竞技 2000）；重开→回默认；重启后关联/策略保持；--hidden 下仍切换 |
+| 开机自启动 | 开启：AUTOSTART_APPLY={enabled:true,ok:true,openAtLogin:true}，HKCU Run 项为 "…electron.exe" "…unified-device-control" --hidden；关闭：ok:true,openAtLogin:false，注册表项消失、app-settings.json autoStart:false（已清理，无残留） |
+| 门禁（本模块） | 平台相关单测 **101 项通过**（9 文件 84 + profile-service 17）；electron-vite build 成功；--smoke、--ui-routes-smoke（9 页 0 控制台错误）、--keyboard-ui-smoke（1000 Hz）、--catalog-ui-smoke **3/3** 全部通过 |
+| 全仓门禁 | 当前被 i18n 并行改动阻断：typecheck 报 tests/device-catalog.test.ts / tests/hub-view.test.ts；lint 6 error 在 device-card.tsx/device-detail.tsx/devices.tsx（i18n key 类型未收口）；全量测试 285/292（失败在 device-catalog/hub-view 与一处已修 auto-start 断言）。i18n 收口后需复跑 |
+| 未验证/限制 | 托盘菜单真实点击；导入/导出/选择程序对话框默认目录的目视确认（代码已改 app.getPath('documents')）；Win+D 被 BitDock 接管（未关联应用同样走退出策略），纯桌面壳分类由单测覆盖；自动切换仅 RS7 回报率；详见 docs/PLATFORM-AUTOMATION.md §10/§12 |
 
 ## 各阶段实测结果
 

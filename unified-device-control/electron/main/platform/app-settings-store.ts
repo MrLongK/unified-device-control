@@ -51,7 +51,8 @@ export interface AppSettingsPatch {
   minimizeToTray?: boolean
   closeToTray?: boolean
   foregroundPollMs?: number
-  automation?: AutomationConfig
+  /** 自动切换配置（完整对象）；更新时按 normalizeAutomationConfig 归一化（IPC 边界先经 validateSettingsPatch 严格校验） */
+  automation?: unknown
 }
 
 export interface AppSettingsPatchIssue {

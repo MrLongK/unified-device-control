@@ -59,7 +59,7 @@ describe('平台设置存储（app-settings-store）', () => {
       minimizeToTray: false,
       closeToTray: false,
       foregroundPollMs: 2000,
-      automation: sampleAutomation as never,
+      automation: sampleAutomation,
     })
     expect(updated.autoStart).toBe(true)
     expect(updated.language).toBe('en')
@@ -229,7 +229,7 @@ describe('平台设置存储（app-settings-store）', () => {
 
   it('applySettingsPatch：合并标量并归一化自动化（不改原对象）', () => {
     const base = new AppSettingsStore(tempDir()).get()
-    const next = applySettingsPatch(base, { autoStart: true, foregroundPollMs: 3000, automation: sampleAutomation as never })
+    const next = applySettingsPatch(base, { autoStart: true, foregroundPollMs: 3000, automation: sampleAutomation })
     expect(base.autoStart).toBe(false)
     expect(next.autoStart).toBe(true)
     expect(next.foregroundPollMs).toBe(3000)

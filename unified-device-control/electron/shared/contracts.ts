@@ -763,6 +763,146 @@ export const profileChangedEventSchema = z
 
 export type ProfileChangedEvent = z.infer<typeof profileChangedEventSchema>
 
+/** ---------------- P1/C2：平台设置与自动切换契约 ---------------- */
+
+export const AUTOMATION_DEVICE_KEY_PATTERN = /^[A-Za-z0-9:._#-]+$/
+export const AUTOMATION_PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]+$/
+export const AUTOMATION_LINK_ID_PATTERN = /^[A-Za-z0-9._-]+$/
+export const AUTOMATION_LIMITS = {
+  maxDevices: 64,
+  maxDeviceKeyLength: 160,
+  maxLinksPerDevice: 64,
+  maxLabelLength: 48,
+  maxProfileIdLength: 80,
+  maxLinkIdLength: 64,
+  maxProcessNameLength: 128,
+  maxExecutablePathLength: 1024,
+} as const
+
+export const languageSchema = z.enum(['zh-Hans', 'zh-Hant', 'en', 'ja'])
+export type Language = z.infer<typeof languageSchema>
+
+export const automationExitBehaviorSchema = z.enum(['desktop', 'keep', 'restore'])
+export type AutomationExitBehavior = z.infer<typeof automationExitBehaviorSchema>
+
+export const automationAppLinkSchema = z
+  .object({
+    id: z.string().min(1).max(AUTOMATION_LIMITS.maxLinkIdLength).regex(AUTOMATION_LINK_ID_PATTERN).optional(),
+    processName: z.string().min(1).max(AUTOMATION_LIMITS.maxProcessNameLength),
+    executablePath: z.string().max(AUTOMATION_LIMITS.maxExecutablePathLength).optional(),
+    profileId: z.string().min(1).max(AUTOMATION_LIMITS.maxProfileIdLength).regex(AUTOMATION_PROFILE_ID_PATTERN),
+    label: z.string().max(AUTOMATION_LIMITS.maxLabelLength).optional(),
+  })
+  .strict()
+
+export type AutomationAppLink = z.infer<typeof automationAppLinkSchema>
+
+export const automationDeviceSchema = z
+  .object({
+    desktopProfileId: z
+      .string()
+      .min(1)
+      .max(AUTOMATION_LIMITS.maxProfileIdLength)
+      .regex(AUTOMATION_PROFILE_ID_PATTERN)
+      .optional(),
+    appLinks: z.array(automationAppLinkSchema).max(AUTOMATION_LIMITS.maxLinksPerDevice).default([]),
+  })
+  .strict()
+
+export type AutomationDeviceConfig = z.infer<typeof automationDeviceSchema>
+
+/** 原型污染键检测（z.record 的输出会静默丢弃 __proto__ 键，故在解析前检查原始输入）。 */
+const FORBIDDEN_DEVICE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function sanitizeDeviceKeys(input: unknown): unknown {
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return input
+  const record = input as Record<string, unknown>
+  const devices = record['devices']
+  if (devices === null || typeof devices !== 'object' || Array.isArray(devices)) return input
+  const source = devices as Record<string, unknown>
+  const keys = Object.keys(source)
+  if (!keys.some((key) => FORBIDDEN_DEVICE_KEYS.has(key))) return input
+  const copy: Record<string, unknown> = {}
+  for (const key of keys) {
+    // 将危险键替换为必然不匹配设备键正则的标记键，让 z.record 的键校验报错
+    copy[FORBIDDEN_DEVICE_KEYS.has(key) ? `!invalid-${key}` : key] = source[key]
+  }
+  return { ...record, devices: copy }
+}
+
+const automationConfigBaseSchema = z
+  .object({
+    enabled: z.boolean(),
+    exitBehavior: automationExitBehaviorSchema,
+    devices: z.record(
+      z.string().min(1).max(AUTOMATION_LIMITS.maxDeviceKeyLength).regex(AUTOMATION_DEVICE_KEY_PATTERN),
+      automationDeviceSchema,
+    ),
+  })
+  .strict()
+  .refine((value) => Object.keys(value.devices).length <= AUTOMATION_LIMITS.maxDevices, {
+    message: `最多 ${AUTOMATION_LIMITS.maxDevices} 台设备`,
+    path: ['devices'],
+  })
+
+export const automationConfigSchema = z.preprocess(sanitizeDeviceKeys, automationConfigBaseSchema)
+
+export type AutomationConfig = z.infer<typeof automationConfigSchema>
+
+export const appSettingsSchema = z
+  .object({
+    language: languageSchema,
+    autoStart: z.boolean(),
+    minimizeToTray: z.boolean(),
+    closeToTray: z.boolean(),
+    foregroundPollMs: z.number().int().min(500).max(5000),
+    automation: automationConfigSchema,
+  })
+  .strict()
+
+export type AppSettings = z.infer<typeof appSettingsSchema>
+
+export const settingsPatchSchema = z
+  .object({
+    language: languageSchema.optional(),
+    autoStart: z.boolean().optional(),
+    minimizeToTray: z.boolean().optional(),
+    closeToTray: z.boolean().optional(),
+    foregroundPollMs: z.number().int().min(500).max(5000).optional(),
+    automation: automationConfigSchema.optional(),
+  })
+  .strict()
+
+export type SettingsPatch = z.infer<typeof settingsPatchSchema>
+
+export const settingsUpdateIssueSchema = z.object({ path: z.string(), message: z.string() }).strict()
+export type SettingsUpdateIssue = z.infer<typeof settingsUpdateIssueSchema>
+
+export const settingsUpdateResultSchema = z
+  .object({
+    ok: z.boolean(),
+    message: z.string(),
+    issues: z.array(settingsUpdateIssueSchema),
+    settings: appSettingsSchema,
+  })
+  .strict()
+
+export type SettingsUpdateResult = z.infer<typeof settingsUpdateResultSchema>
+
+export const settingsChangedEventSchema = z.object({ settings: appSettingsSchema }).strict()
+export type SettingsChangedEvent = z.infer<typeof settingsChangedEventSchema>
+
+/** “选择程序”返回的条目：系统文件对话框中选中的可执行文件（仅路径与派生名称）。 */
+export const pickedExecutableSchema = z
+  .object({
+    executablePath: z.string().min(1).max(1024),
+    processName: z.string().min(1).max(128),
+    label: z.string().min(1).max(48),
+  })
+  .strict()
+
+export type PickedExecutable = z.infer<typeof pickedExecutableSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -817,6 +957,10 @@ export const IpcChannel = {
   catalogReorderDevices: 'catalog:reorder-devices',
   catalogUpdateSearch: 'catalog:update-search',
   catalogChangedEvent: 'events:catalog-changed',
+  settingsGet: 'settings:get',
+  settingsUpdate: 'settings:update',
+  settingsChangedEvent: 'events:settings-changed',
+  automationPickExecutable: 'automation:pick-executable',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

@@ -4,9 +4,11 @@
 
 跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；KM Hub 自绘 ATK 风格主界面与独立原厂 Hub 入口完成（已撤销 Web 嵌入主界面方案）**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[UI 纠偏说明](docs/ATK-UI-OWN-MAIN.md)、[历史重构记录](docs/ATK-UI-REFACTOR.md)）。2026-12-19 负责人选择选项 B：恢复“自研统一控制”主线，S6 解冻；**S6-R1 完成首个真实设备能力验证：ATK RS7 RGB 回报率（读取→写入→回读→重开接口重读→恢复原值，E3/E4 通过）并接入设备详情页；灯光状态可只读查看**。原厂 Hub 独立窗口保留为补充/回退入口（见 [docs/S6-R1-PLAN.md](docs/S6-R1-PLAN.md)、[docs/STATUS-REPORT-2026-12-19.md](docs/STATUS-REPORT-2026-12-19.md)、[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)、[证据 §7](docs/s6-evidence/keyboard-hid-lighting-protocol.md)）。同期按《UI 简洁性与文案规范》完成界面整理：只展示设备、功能、数值与状态；实现细节移入「诊断」页。**C1 配置档案完成**：每设备独立配置、修改即自动保存并自动写入已验证能力、同步状态、自动/定期备份与恢复、导入导出（见 [docs/C1-PROFILES.md](docs/C1-PROFILES.md)）。**D1 设备管理完成**：自定义名称、分组（图标/颜色/排序/折叠）、设备移动与组内排序（拖拽）、全局搜索与可配置定位（见 [docs/DEVICE-MANAGEMENT.md](docs/DEVICE-MANAGEMENT.md)）。RS7 回报率四档 1000/2000/4000/8000 均经真机 E4 验证（证据 §7.2.1）；本轮缺陷修复见 [docs/FIXES-2026-12-19.md](docs/FIXES-2026-12-19.md)。
 
+**平台波次二（P1/C2）完成**：系统托盘、关闭/最小化到托盘、开机自启动（默认关闭）、前台应用自动切换（关联应用→切配置 / 桌面默认 / 退出策略 / 手动覆盖 / 自身与桌面过滤）、设置页真实开关、配置中心自动切换区；真机与桌面验证（含 RS7 2000↔1000 真实写入、HKCU Run 开→关清理）见 [docs/PLATFORM-AUTOMATION.md](docs/PLATFORM-AUTOMATION.md)。
+
 ## 页面
 
-设备（KM Hub 自绘主界面：鼠标 / 键盘卡片、分组/排序/搜索定位与设备详情）· 配置中心（每设备配置档案与备份）· 设备库（全部真实 HID，含未识别/未登记只读展示）· 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘，展开侧栏后可见）· 设置 · 诊断。
+设备（KM Hub 自绘主界面：鼠标 / 键盘卡片、分组/排序/搜索定位与设备详情）· 配置中心（每设备配置档案与备份）· 设备库（全部真实 HID，含未识别/未登记只读展示）· 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘，展开侧栏后可见）· 设置（开机启动 / 最小化到托盘 / 关闭窗口时最小化到托盘 / 自动切换真实开关）· 诊断。配置中心新增「自动切换」区：总开关与「离开应用时」策略（回到桌面默认 / 保持当前 / 恢复进入前）+ 每设备桌面默认与关联应用（选择程序/手填）。
 
 > 主界面完全由 KM Hub 自己的 React 组件绘制：设备名、产品图与品牌 Logo 来自官方资源，连接状态来自 KM Hub 自己的 HID 发现；原厂 Hub 通过独立隔离窗口打开，不占用主界面。配置中心与设备详情为真实设备数据（仅已验证能力）；功能演示页为虚构示例（页面标注“演示数据”），**不构成任何真实型号的支持或能力声明**；实现与诊断信息集中在「诊断」页。
 
@@ -14,6 +16,9 @@
 
 ```
 electron/main/        主进程：IPC、只读诊断、窗口控制、截图模式、原厂 Hub（注册表/隔离 Session/控制器/探测）
+  platform/           应用设置存储、前台检测与分类、托盘封装、开机自启动封装
+  automation/         自动切换配置校验、纯状态机、轮询控制器、接线运行时（索引/冷却/启停）
+  profile/            配置档案存储与服务（含 activateForAutomation）
 electron/preload/     最小 typed API（window.deviceAPI）
 electron/shared/      Zod 契约与 IPC 信道
 src/renderer/src/
@@ -22,7 +27,8 @@ src/renderer/src/
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
   lib/                Hub 兼容性视图模型、设备连接状态展示映射
-  state/              DeviceStore（演示数据）+ HubStore（Hub 状态、键鼠展示、设备目录/自定义名/分组、设备切换）
+  state/              DeviceStore（演示数据）+ HubStore（Hub 状态、键鼠展示、设备目录/自定义名/分组、设备切换）+ settings-store（应用设置读取/订阅/保存）
+  components/app/     页面壳、卡片、参数行、automation-panel（配置中心自动切换区）
   data/               演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
 docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
@@ -48,7 +54,13 @@ pnpm catalog:ui-smoke     # D1：分组/自定义名/搜索/折叠/删除/设置
 pnpm catalog:persist-check -- --data-dir=<dir>  # D1：重启后只读复核（配合上一命令的同一目录）
 # 测试用独立数据目录（不污染真实 %APPDATA%/KM Hub）：pnpm exec electron . --data-dir="<绝对路径>"
 electron . --s6-keyboard-verify=2000 --confirm-write  # S6-R1：受控回报率写入验证（写→回读→重开→恢复）
+
+# 平台波次二（P1/C2）：托盘/关闭最小化/开机自启动/自动切换/设置
+electron . --data-dir="<绝对路径>" --hidden   # 隐藏启动（托盘+后台服务+自动切换）；再启第二实例可唤起已有窗口
+# 验证日志写 stdout：TRAY_CREATED / TRAY_ERROR / APP_READY / AUTOSTART_APPLY / AUTOMATION_DECISION（filtered/switches/skipped）
 ```
+
+> 平台功能说明：托盘图标为自绘 `resources/tray-icon.png`；开机启动默认关闭（开启写 HKCU Run 当前用户项，关闭即移除）；自动切换默认开启但没有任何设备配置时不轮询；关闭窗口/最小化行为由设置中的「关闭窗口时最小化到托盘」「最小化到托盘」控制。详见 [docs/PLATFORM-AUTOMATION.md](docs/PLATFORM-AUTOMATION.md)。
 
 ## 远端同步（GitHub）
 
@@ -84,6 +96,8 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 - 原生写入仅对已通过真实设备 E3/E4 验证的具体型号与能力开放（当前仅 ATK RS7 RGB 回报率）；写入后必须回读确认，不一致/失败时尝试恢复原值；未验证型号/能力保持只读。
 - Renderer 只能通过 `window.deviceAPI` 固定方法通信，契约由 Zod(strict) 校验；Renderer 禁止 import electron/node-hid/Node API（ESLint 强制）。
 - 官方 Hub 使用独立内存 Session + 独立 WebContentsView（无 preload/Node/私有 IPC）；WebHID 仅对白名单来源 `https://hub.atk.pro` 与 VID `0x373B` 放行，离开来源的导航阻断并回退系统浏览器；未通过内嵌验证（`embed.state=fallback-only`）时只使用系统浏览器外部打开。
+- 自动切换仅写入档案内已验证能力（当前 RS7 回报率），未验证设备/能力不参与；自身窗口（self）与检测失败不触发切换；关闭自动切换即停止轮询；自动切换不生成更改备份；手动应用只在当前前台不变期间保持。
+- 开机自启动仅写当前用户 HKCU Run（默认关闭；关闭时移除）；托盘不可用时自动降级（关闭/最小化拦截不生效）；导入/导出与「选择程序」对话框默认目录为「文档」。
 ## 阶段进度
 
 | 阶段 | 状态 |
@@ -98,4 +112,5 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S7 统一入口 + 原厂 Hub | 完成（S7-A 冻结 / S7-B 验证 `embed.state=verified` / S7-C 界面接入 / S7-D 注册表与契约 / S7-E 回归验收；文档见 `docs/S7-*.md`） |
 | C1 配置档案与同步 | 完成（每设备档案、自动保存/自动写入、同步状态、备份/恢复、导入导出；未含前台应用自动切换；见 `docs/C1-PROFILES.md`） |
 | D1 设备管理 | 完成（自定义名、分组/图标/颜色/顺序/折叠、移动与拖拽、全局搜索定位、搜索开关；见 `docs/DEVICE-MANAGEMENT.md`） |
-| 平台模块（exec-platform 波次一） | 已交付独立模块与单测（app-settings-store / foreground / automation-config / profile-automation / automation-controller / autostart）；共享接线待波次二 |
+| 平台模块（exec-platform 波次一） | 已交付独立模块与单测（app-settings-store / foreground / automation-config / profile-automation / automation-controller / autostart） |
+| 平台波次二（P1/C2） | **完成**（托盘/关闭与最小化到托盘/开机自启动/前台自动切换/设置页真实开关/配置中心自动切换区；真机 RS7 2000↔1000 自动切换、自身跳过、退出策略、手动覆盖、关闭停轮询、重启持久化、--hidden、HKCU Run 开→关清理；见 `docs/PLATFORM-AUTOMATION.md`） |

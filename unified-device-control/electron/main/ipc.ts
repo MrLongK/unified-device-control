@@ -1,7 +1,9 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import {
   appInfoSchema,
+  appSettingsSchema,
   capabilityValueSchema,
   catalogActionResultSchema,
   catalogChangedEventSchema,
@@ -22,6 +24,7 @@ import {
   hubEntrySchema,
   hubViewStateSchema,
   identitySelectInputSchema,
+  settingsChangedEventSchema,
   keyboardLightingStateSchema,
   IpcChannel,
   mockScenarioSchema,
@@ -35,18 +38,32 @@ import {
   profileRenameInputSchema,
   profileRestoreInputSchema,
   profileSetValueInputSchema,
+  pickedExecutableSchema,
   profilesSnapshotSchema,
   readCapabilityInputSchema,
+  settingsUpdateResultSchema,
+  settingsPatchSchema,
   setDeviceConnectedInputSchema,
   windowControlActionSchema,
   writeAndVerifyResultSchema,
   writeCapabilityInputSchema,
 } from '../shared/contracts'
-import type { DeviceChangedEvent, HidChangedEvent, HubEntry, HubViewState } from '../shared/contracts'
+import type {
+  AppSettings,
+  DeviceChangedEvent,
+  HidChangedEvent,
+  HubEntry,
+  HubViewState,
+  SettingsPatch,
+  SettingsUpdateIssue,
+  SettingsUpdateResult,
+} from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
 import type { KeyboardControlService } from './control/keyboard-control'
 import type { CatalogService } from './catalog/service'
 import type { ProfileService } from './profile/service'
+import type { AppSettingsStore, AppSettings as StoreAppSettings } from './platform/app-settings-store'
+import { validateSettingsPatch } from './platform/app-settings-store'
 import { ProfileError } from './profile/store'
 import type { HidWatcher } from './hid/watch'
 import type { IdentityService } from './identity/service'
@@ -64,6 +81,11 @@ export interface IpcDependencies {
   keyboard: KeyboardControlService
   profiles: ProfileService
   catalog: CatalogService
+  settings: AppSettingsStore
+  /** 同步开机自启动登录项；返回失败原因由设置写入返回给界面（CLI/自检模式不提供） */
+  applyAutoStart?: (enabled: boolean) => { ok: boolean; error?: string }
+  /** 手动应用配置成功后通知自动切换：当前前台不变期间保持手动配置（CLI/自检模式不提供） */
+  notifyAutomationManual?: (deviceKey: string, profileId: string) => void
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -95,6 +117,21 @@ export function broadcastProfileChanged(deviceKey: string): void {
   const payload = profileChangedEventSchema.parse({ deviceKey, at: new Date().toISOString() })
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IpcChannel.profileChangedEvent, payload)
+  }
+}
+
+/** 设置存储对象含内部 schemaVersion；对 renderer 只暴露契约字段（strict）。 */
+function toPublicSettings(settings: StoreAppSettings): AppSettings {
+  const { schemaVersion: _schemaVersion, ...rest } = settings
+  return appSettingsSchema.parse(rest)
+}
+
+/** 设置变化广播：界面据此刷新开关与自动切换配置。 */
+export function broadcastSettingsChanged(settings: StoreAppSettings | AppSettings): void {
+  const { schemaVersion: _schemaVersion, ...rest } = settings as StoreAppSettings
+  const payload = settingsChangedEventSchema.parse({ settings: appSettingsSchema.parse(rest) })
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.settingsChangedEvent, payload)
   }
 }
 
@@ -278,7 +315,9 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
 
   ipcMain.handle(IpcChannel.profileActivate, async (_event, raw: unknown) => {
     const input = profileProfileInputSchema.parse(raw)
-    return profileActionResultSchema.parse(await dependencies.profiles.activate(input.deviceKey, input.profileId))
+    const result = await dependencies.profiles.activate(input.deviceKey, input.profileId)
+    if (result.ok) dependencies.notifyAutomationManual?.(input.deviceKey, input.profileId)
+    return profileActionResultSchema.parse(result)
   })
 
   ipcMain.handle(IpcChannel.profileRestore, async (_event, raw: unknown) => {
@@ -297,11 +336,13 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     const picked = parent
       ? await dialog.showOpenDialog(parent, {
           title: '导入配置档案',
+          defaultPath: app.getPath('documents'),
           properties: ['openFile'],
           filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
         })
       : await dialog.showOpenDialog({
           title: '导入配置档案',
+          defaultPath: app.getPath('documents'),
           properties: ['openFile'],
           filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
         })
@@ -335,6 +376,67 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
       })
     }
   })
+
+  /* ---------------- P1/C2：平台设置与自动切换 ---------------- */
+
+  ipcMain.handle(IpcChannel.settingsGet, () => toPublicSettings(dependencies.settings.get()))
+
+  ipcMain.handle(IpcChannel.settingsUpdate, (_event, raw: unknown): SettingsUpdateResult => {
+    const current = (): AppSettings => toPublicSettings(dependencies.settings.get())
+    const fail = (message: string, issues: SettingsUpdateIssue[]): SettingsUpdateResult =>
+      settingsUpdateResultSchema.parse({ ok: false, message, issues, settings: current() })
+    let patch: SettingsPatch
+    try {
+      patch = settingsPatchSchema.parse(raw)
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : '参数不合法'
+      return fail('设置未保存：参数不合法', [{ path: 'settings', message: detail }])
+    }
+    const issues = validateSettingsPatch(patch)
+    if (issues.length > 0) {
+      return fail(issues[0]?.message ?? '设置未保存', issues)
+    }
+    if (patch.autoStart !== undefined) {
+      // 先写系统登录项并回读核对；失败则不改设置（不谎报成功）
+      const applied = dependencies.applyAutoStart?.(patch.autoStart) ?? { ok: false, error: '当前模式不可用' }
+      if (!applied.ok) {
+        const detail = applied.error ?? '开机启动设置失败'
+        return fail(`开机启动设置失败：${detail}`, [{ path: 'settings.autoStart', message: detail }])
+      }
+    }
+    try {
+      const next = dependencies.settings.update(patch)
+      return settingsUpdateResultSchema.parse({ ok: true, message: '已保存', issues: [], settings: toPublicSettings(next) })
+    } catch (error) {
+      return fail('设置未保存，请重试', [{ path: 'settings', message: error instanceof Error ? error.message : String(error) }])
+    }
+  })
+
+  ipcMain.handle(IpcChannel.automationPickExecutable, async () => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null
+    const picked = parent
+      ? await dialog.showOpenDialog(parent, {
+          title: '选择程序',
+          properties: ['openFile'],
+          filters: [{ name: '程序', extensions: ['exe'] }],
+        })
+      : await dialog.showOpenDialog({
+          title: '选择程序',
+          properties: ['openFile'],
+          filters: [{ name: '程序', extensions: ['exe'] }],
+        })
+    const filePath = picked.filePaths[0]
+    if (picked.canceled || !filePath) return null
+    const base = filePath.replace(/\\/g, '/').split('/').pop() ?? filePath
+    const stem = base.replace(/\.exe$/i, '')
+    if (stem.length === 0) return null
+    return pickedExecutableSchema.parse({
+      executablePath: filePath.slice(0, 1024),
+      processName: stem.slice(0, 128),
+      label: stem.slice(0, 48),
+    })
+  })
+
 
   /* ---------------- D1：设备目录（名称/分组/排序/搜索） ---------------- */
 
@@ -404,12 +506,12 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     const chosen = parent
       ? await dialog.showSaveDialog(parent, {
           title: '导出配置档案',
-          defaultPath: payload.fileName,
+          defaultPath: join(app.getPath('documents'), payload.fileName),
           filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
         })
       : await dialog.showSaveDialog({
           title: '导出配置档案',
-          defaultPath: payload.fileName,
+          defaultPath: join(app.getPath('documents'), payload.fileName),
           filters: [{ name: 'KM Hub 配置', extensions: ['json'] }],
         })
     if (chosen.canceled || !chosen.filePath) {

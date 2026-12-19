@@ -1,375 +1,271 @@
-# 平台基础与前台自动切换（波次一模块 + 波次二准备 + 接线计划）
+# 平台基础与前台自动切换（P1/C2：托盘、关闭最小化、开机自启动、前台自动切换、设置）
 
-> 日期：2026-12-19（23:5x 更新）· 状态：**模块与单测完成；尚未接入共享文件（波次二）**。
-> 本次新增/修改只涉及：`electron/main/platform/**`、`electron/main/automation/**`、`tests/`（本模块测试）、`resources/tray-icon.png`、`build/icon.ico`、`scripts/generate-icons.mjs`、本文件。
-> 共享文件（contracts / ipc / preload / main index / renderer）均未改动，等 lead 确认 exec-devices 释放后按第 9 节接线。
-> 说明：本轮按要求**未提交 git**；工作区已有本地提交 b6b33ae / 45ae30c / b627957（波次一首次提交）以及本次未提交改动，提交由 lead 统一处理。
+> 日期：2026-12-20 · 状态：**波次一模块 + 波次二接线与真机验证完成；工作区改动待 lead 复核提交**（本代理未 commit/push）。
+> 本轮（波次二）改动文件见 `15；共享文件（contracts / ipc / preload / main index / profile service / renderer 设置与配置中心）均由 exec-platform 在本轮按接线清单修改，未触碰其他代理的文件（package.json、.gitignore、electron-builder.yml、packaging/、release/、scripts/generate-icons.mjs、devices.tsx、device-detail.tsx、library.tsx 等）。
+> 说明：任务期间 i18n 代理并行接线（dictionaries/routes/device-catalog/hub-view 等）。本轮全量 typecheck/lint/test 的部分失败来自其进行中的改动，见 `11；平台模块与新增测试 84/84 通过。
 
 ## 1. 模块与交付物
 
 | 文件 | 职责 | 测试 |
 | --- | --- | --- |
-| `electron/main/platform/foreground.ts` | 前台检测（PowerShell 一次性检测）；纯函数 `parseForegroundJson` / `normalizeForegroundApp` / `normalizeProcessName` / `normalizeExecutablePath`；**新增** `classifyForeground(app, own)`（self / desktop / app） | `tests/foreground.test.ts`（16 项） |
-| `electron/main/automation/profile-automation.ts` | 自动切换纯状态机 `ProfileAutomationEngine`：应用关联匹配、桌面默认、退出策略（desktop/keep/restore）、手动覆盖、多设备、失败回退、幂等；**本次**默认 `enabled` 改为 true（未配置任何设备/关联前不轮询、不切换）；`AutomationDecision.filtered` 供控制器标注分类 | `tests/profile-automation.test.ts`（13 项） |
-| `electron/main/automation/controller.ts` | 轮询控制器 `AutomationController`：检测 → **分类（self 跳过 / desktop→null / app 原样）** → 状态机 → 应用配置；失败回退重试；手动切换通知；`handleForeground` 供外部 watcher 复用 | `tests/automation-controller.test.ts`（10 项） |
-| `electron/main/automation/config.ts`（新） | 自动切换配置 **默认值 / 严格解析 / 校验**：`getDefaultAutomationConfig`、`parseAutomationConfig`、`validateAutomationConfig`、`AUTOMATION_LIMITS`、`EXIT_BEHAVIOR_LABEL`，波次二 IPC 直接使用 | `tests/automation-config.test.ts`（9 项） |
-| `electron/main/platform/app-settings-store.ts` | 应用设置：`language`、`autoStart`、`minimizeToTray`、`closeToTray`、`foregroundPollMs`、`automation`；**新增** `minimizeToTray` / `foregroundPollMs` / `validateSettingsPatch` / `applySettingsPatch`；文件仍为 `userData/app-settings.json` | `tests/app-settings-store.test.ts`（9 项） |
-| `electron/main/platform/auto-start.ts` | 开机自启动封装：`buildLoginItemSettings` + `AutoStartController`（注入适配器，Windows 开发/打包差异、macOS 仅打包版、回读核对、错误不抛出） | `tests/auto-start.test.ts`（6 项） |
-| `electron/main/platform/tray.ts`（新） | 托盘薄封装 `TrayController`：注入 `TrayAdapter`；菜单（显示 KM Hub / 打开原厂 Hub（可选）/ 退出）；左键/双击显示主窗口；四语言菜单标签；create/destroy 幂等、失败返回 false、回调异常隔离；`createElectronTrayAdapter(deps)` 供主进程装配 | `tests/tray.test.ts`（8 项） |
-| `resources/tray-icon.png`（新） | 32×32 自绘托盘图标：橙色圆角底 + 白色闪电（KM Hub 自有图形，不复用 ATK 官方 Logo） | 自绘脚本生成 + System.Drawing 加载验证 |
-| `build/icon.ico`（新） | 应用/安装器图标：16/24/32/48/64/128 BMP 帧 + 256 PNG 帧（共 7 帧） | 同上 |
-| `scripts/generate-icons.mjs`（新） | 图标生成脚本（纯 Node + zlib，无第三方依赖）；`node scripts/generate-icons.mjs` | 执行成功（见 `7.2） |
-| `docs/PLATFORM-AUTOMATION.md` | 本文件（含波次二接线计划 §9） | — |
+| `electron/main/platform/foreground.ts` | 前台检测（PowerShell 一次性检测）；纯函数 `parseForegroundJson` / `normalizeForegroundApp` / `normalizeProcessName` / `normalizeExecutablePath`；`classifyForeground(app, own)`（self / desktop / app） | `tests/foreground.test.ts`（16） |
+| `electron/main/automation/profile-automation.ts` | 自动切换纯状态机 `ProfileAutomationEngine`：关联匹配、桌面默认、退出策略（desktop/keep/restore）、手动覆盖、多设备、失败回退、幂等；默认 `enabled=true`（未配置设备/关联前不轮询不切换） | `tests/profile-automation.test.ts`（13） |
+| `electron/main/automation/controller.ts` | 轮询控制器 `AutomationController`：检测 → 分类（self 跳过 / desktop→null / app 原样）→ 状态机 → 应用配置；失败回退重试；手动切换通知；`handleForeground` | `tests/automation-controller.test.ts`（10） |
+| `electron/main/automation/config.ts` | 自动切换配置默认值 / 严格解析 / 校验（`parseAutomationConfig`、`validateAutomationConfig`、`getDefaultAutomationConfig`、`AUTOMATION_LIMITS`、`EXIT_BEHAVIOR_LABEL`） | `tests/automation-config.test.ts`（9） |
+| `electron/main/automation/runtime.ts`（新） | 接线运行时 `AutomationRuntime`：档案快照 → 索引、启停条件、每设备 10s 失败冷却、设置变更重配、档案变更重配、手动切换转发、状态摘要 | `tests/automation-runtime.test.ts`（8） |
+| `electron/main/platform/app-settings-store.ts` | 应用设置：`language` / `autoStart` / `minimizeToTray` / `closeToTray` / `foregroundPollMs` / `automation`；`validateSettingsPatch` / `applySettingsPatch`；`userData/app-settings.json` | `tests/app-settings-store.test.ts`（9） |
+| `electron/main/platform/auto-start.ts` | 开机自启动：`buildLoginItemSettings` + `AutoStartController`（注入 Electron app）；**本轮修复 Windows 回读查询参数**（`path`/`args` 与写入一致） | `tests/auto-start.test.ts`（6） |
+| `electron/main/platform/tray.ts` | 托盘薄封装 `TrayController` + `createElectronTrayAdapter`：四语言菜单（显示 KM Hub / 打开原厂 Hub 可选 / 退出）、左键/双击显示、失败降级、幂等销毁 | `tests/tray.test.ts`（8） |
+| `electron/main/profile/service.ts` | 新增 `activateForAutomation(deviceKey, profileId)`：不生成更改备份；未连接本地切换 pending 返回 true；已连接写入失败返回 false 并回退活动配置；已是活动且有 pending 时尝试补写 | `tests/profile-service.test.ts`（17，含新增 5） |
+| `electron/shared/contracts.ts` | 新增设置/自动切换契约与通道（`automationConfigSchema`、`appSettingsSchema`、`settingsPatchSchema`、`settingsUpdateResultSchema`、`settingsChangedEventSchema`、`pickedExecutableSchema`；`settings:get`/`settings:update`/`events:settings-changed`/`automation:pick-executable`） | `tests/settings-contracts.test.ts`（5，新） |
+| `electron/main/ipc.ts` | 新增 handlers：`settings:get` / `settings:update` / `automation:pick-executable`；`profile:activate` 成功后通知手动切换；`broadcastSettingsChanged`；契约字段剥离内部 `schemaVersion` | 由平台测试与 smoke 覆盖 |
+| `electron/preload/index.ts` | 暴露 `getSettings` / `updateSettings` / `onSettingsChanged` / `pickExecutable` | 同上 |
+| `electron/main/index.ts` | 单实例锁、`--hidden`、托盘创建与降级、close/minimize 拦截、自启动同步、自动切换 runtime 启停与重配、设置广播、档案变化重配、手动切换通知、退出清理 | CLI smoke / 真机 `10 |
+| `src/renderer/src/state/settings-store.tsx`（新） | `useAppSettings`：读取、订阅、保存（失败保留原值并显示首条问题） | — |
+| `src/renderer/src/components/app/automation-panel.tsx`（新） | 配置中心「自动切换」总卡片（开关 + 离开应用时）+ 每设备卡片（桌面默认、关联应用列表、添加应用 Dialog、选择程序） | UI smoke |
+| `src/renderer/src/pages/settings.tsx` | 真实开关：开机启动、最小化到托盘、关闭窗口时最小化到托盘、自动切换；搜索两开关补 `aria-label` | `catalog:ui-smoke` 断言 |
+| `src/renderer/src/pages/profiles.tsx` | 接入自动切换总卡片与每设备卡片（真实 IPC 持久化） | `ui:routes-smoke` / `catalog:ui-smoke` |
+| `resources/tray-icon.png` / `packaging/icon.ico` | 自绘 32×32 托盘图标 / 应用图标（已存在，直接使用，未覆盖） | 图标加载校验（`10.1） |
+| `scripts/generate-icons.mjs` | 图标生成脚本（自绘橙底白闪电，无厂商素材；保留不动） | 生成产物 sha256 见 `7 |
 
-**未包含**：托盘/关闭最小化/自启动的主进程接线、设置页与配置中心 UI、自动切换 IPC 与写入路径——全部在波次二（`9）。
+**未包含/未触碰**：多语言界面文案（layout i18n 由 i18n 代理进行；托盘菜单四语言已具备）、打包/安装器（researcher）、资源中心/更新/适配器导入（其他人）。
 
-## 2. 前台检测与自身/桌面过滤（关键防误切）
+## 2. 前台检测与自身/桌面过滤
 
-### 2.1 检测方式（既有实现，保留）
+### 2.1 检测方式
 
-- `ForegroundDetector.detect()`：`execFile('powershell.exe', ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand', base64(UTF-16LE 常量脚本)])`，超时 3000ms。
-- 脚本为固定常量（无用户输入拼接、无 shell 解释）；`user32.GetForegroundWindow` + `GetWindowThreadProcessId` + `GetWindowText` + `GetClassName` + `Get-Process -Id`；`[Console]::OutputEncoding = UTF8` 保证中文标题不乱码。
-- 返回 `{ pid?, processName, executablePath, windowTitle, className }`；失败/超时/非 Windows 返回 `null`（不抛出）。
-- 只读当前前台窗口；**不枚举后台进程**，后台运行的应用不会被观察、不会抢占配置。
+- `ForegroundDetector.detect()`：固定 PowerShell 脚本（`-EncodedCommand` UTF-16LE），`GetForegroundWindow` + `GetWindowThreadProcessId` + `GetWindowText` + `GetClassName` + `Get-Process`；`[Console]::OutputEncoding=UTF8`；超时 3000ms；失败/超时/非 Windows 返回 `null`；只读当前前台窗口，不枚举后台进程。
+- 单次耗时实测 247–269ms（PowerShell 启动开销为主）；1000ms 轮询约 25% 墙钟在等待 PowerShell，CPU 低。
 
-### 2.2 实测证据（2026-12-19，本机真实输出）
-
-| 场景 | 命令/方式 | 结果 |
-| --- | --- | --- |
-| 普通应用（msedge，中文标题） | 检测脚本（测试固定样本，来自本机实测输出） | `{"pid":30828,"processName":"msedge","executablePath":"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe","windowTitle":"示例页面 - Microsoft Edge","className":"Chrome_WidgetWin_1"}` → `classifyForeground` = `app` |
-| KM Hub 自身窗口（开发模式 electron） | `node --experimental-strip-types --input-type=module -e "…createForegroundDetector().detect()…"` | `REAL_APP={"pid":74092,"processName":"electron","executablePath":"E:\\Data\\DSH-Work\\Workspace-KM Hub\\unified-device-control\\node_modules\\.pnpm\\electron@45.7.0\\node_modules\\electron\\dist\\electron.exe","windowTitle":"KM Hub · KeyMouse Hub","className":"Chrome_WidgetWin_1"}` → `CLASSIFY=self`；`ELAPSED_MS=266` |
-| 单次耗时 | 同一检测多次执行 | 247–269ms（PowerShell 启动开销为主）；1500ms 轮询约 16%、1000ms 轮询约 25% 墙钟时间在等待 PowerShell，CPU 占用很低 |
-| 中文输出 | 不带 `[Console]::OutputEncoding` 时乱码；已设置 | 修复后中文标题完整 |
-
-> 未做：本轮未主动切换用户桌面到“桌面/开始菜单/文件资源管理器”逐一实拍分类；这些规则由单测覆盖（见 `2.4），实机切窗验证放到波次二验收。KM Hub 自身窗口样本是真实前台（应用当时在前台）。
-
-### 2.3 `classifyForeground(app, own)` 规则
-
-```ts
-type ForegroundKind = 'self' | 'desktop' | 'app'
-interface OwnProcessIdentity { execPath?: string | null; processNames?: readonly string[] }
-classifyForeground(app: ForegroundApp | null | undefined, own?: OwnProcessIdentity): ForegroundKind
-```
-
-判定顺序（`own` 缺省用 `processNames = ['electron','km hub','kmhub','km-hub']`；接线时传 `{ execPath: process.execPath }` 即可）：
+### 2.2 分类规则 `classifyForeground(app, own)`
 
 | 顺序 | 条件 | 结果 |
 | --- | --- | --- |
 | 0 | `app` 为 null/undefined（无前台窗口） | `desktop` |
-| 1 | 归一化进程名 ∈ `own.processNames`（默认含 electron / KM Hub）**或** 归一化可执行文件路径 = `own.execPath` | `self` |
-| 2 | 进程名 ∈ `SearchHost / ShellExperienceHost / StartMenuExperienceHost / LockApp / TextInputHost` | `desktop` |
-| 3 | 进程名 = `explorer` 且窗口类 ∈ `Progman / WorkerW / Shell_TrayWnd / Shell_SecondaryTrayWnd` | `desktop` |
-| 4 | 其余（含 `explorer` 的 `CabinetWClass` / `ExploreWClass` / 其它类） | `app` |
+| 1 | 归一化进程名 ∈ `own.processNames`（默认 electron / km hub / kmhub / km-hub）**或** 归一化可执行路径 = `own.execPath` | `self` |
+| 2 | 进程名 ∈ SearchHost / ShellExperienceHost / StartMenuExperienceHost / LockApp / TextInputHost | `desktop` |
+| 3 | 进程名 = explorer 且类 ∈ Progman / WorkerW / Shell_TrayWnd / Shell_SecondaryTrayWnd | `desktop` |
+| 4 | 其余（含 explorer 的 CabinetWClass / ExploreWClass / 其它类） | `app` |
 
-归一化：
-- 进程名：去首尾空白/引号、取路径 basename、小写、去 `.exe`；`KM Hub.exe` → `km hub`。
-- 可执行文件路径：去空白/引号、反斜杠转正斜杠、折叠重复斜杠、小写；`C:\\Apps\\KM Hub.exe` → `c:/apps/km hub.exe`。
-- 类名：去空白、小写。
-- 既无进程名也无路径的异常对象 → `app`（不当作桌面，避免误切）；有路径无进程名时从路径推导进程名再判定。
+- 接线时 `own = { execPath: process.execPath }`（开发模式是 electron.exe；打包后是 KM Hub.exe）。
+- 控制器语义：self 完全跳过（不调状态机、不改配置、不写设备，返回 `filtered:'self'` 空决策）；desktop 映射为 `null` 交退出策略；app 原样；检测抛错/超时保持现状并返回 `null`（不当作桌面，避免误切）；`handleForeground` 与 `pollOnce` 共用逻辑。
 
-**为什么必须有 self 过滤**：用户从游戏 Alt-Tab 到 KM Hub 设置界面时，前台进程是 `electron`（或打包后的 `KM Hub`）。若按“未匹配应用 = 退出应用”处理，会立刻把配置切回桌面默认并写 RS7 回报率（触发设备重枚举），这是不可接受的打断。控制器对 `self` **完全跳过**：不调用状态机、不改变活动配置、不写设备、不重复切换。
+### 2.3 真机证据（2026-12-20）
 
-### 2.4 控制器对 self / desktop / app 的观察语义（`controller.ts`）
-
-`AutomationControllerOptions` 新增可选 `own`（默认 `{ execPath: process.execPath }`）与 `classify`（默认 `classifyForeground`，用于测试注入）。
-
-| 分类 | 控制器行为 | 返回 decision |
+| 场景 | 实测输出 | 分类 |
 | --- | --- | --- |
-| `self` | **不调用** `engine.observe`；保持上一次非自身前台的引擎状态 | `{ filtered:'self', foregroundKey:null, appLinkId:null, switches:[], skipped:[] }`（仍回调 `onDecision`） |
-| `desktop` | 映射为 `null` → `engine.observe(null)`；由退出策略决定是否回桌面默认 | 引擎 decision + `filtered:'desktop'`；`foregroundKey:null` |
-| `app` | 原样 `engine.observe(app)`（含 explorer 的资源管理器窗口） | 引擎 decision + `filtered:'app'` |
-| 检测抛错/超时 | **保持现状**（不当作“无前台/桌面”，避免误切）；回调 `onError`；返回 `null` | `null` |
-| 应用失败（`applyProfile` 返回 false 或抛错） | `engine.notifyApplyFailed(switch)` 回退到切换前状态，下次轮询重试；回调 `onError`（抛错时） | decision 仍含该 switch |
+| KM Hub 自身窗口（开发 electron，进程 78472，`KM Hub · KeyMouse Hub`） | `AUTOMATION_DECISION={"filtered":"self","foregroundKey":null,...,"switches":[],"skipped":[]}` | `self` |
+| Notepad（前台 Notepad，进程路径 `C:\Program Files\WindowsApps\...\Notepad.exe`） | `filtered:"app", foregroundKey:"notepad|c:/program files/windowsapps/.../notepad.exe", appLinkId:"notepad"` | `app`（按进程名回退命中，见 `3.1） |
+| DSH NEXT（未关联应用，`E:\Pro\DSH NEXT\DSH NEXT.exe`） | `filtered:"app"`，未关联 → 按退出策略回桌面默认 | `app` 未匹配 |
+| 任务栏/桌面壳前台（Win+B 聚焦任务栏时） | 日志出现 `{"filtered":"desktop","foregroundKey":null,...,"switches":[{"profileId":"…","reason":"exit-desktop"}]}` | `desktop` 真实触发（explorer 任务栏） |
+| 文件资源管理器窗口（非桌面类） | 日志出现 `{"filtered":"app","foregroundKey":"explorer|c:/…"}` | `app`（按规则，会触发退出策略） |
 
-典型序列：`game（应用）→ KM Hub（self）→ 桌面（Progman）`：第 1 次切换游戏配置；第 2 次跳过、仍保持游戏配置、无写入；第 3 次才按退出策略回桌面默认。单测已覆盖（`automation-controller.test.ts`）。
+- Win+D 在本机被第三方 Dock（BitDock）接管，前台落为 BitDock.exe（未关联应用）→ 同样按退出策略回桌面默认；纯桌面 Progman/WorkerW 与开始菜单/锁屏的分类由单测覆盖（`tests/foreground.test.ts` 16 项）。
 
-`handleForeground(raw)` 与 `pollOnce()` 共用同一分类/状态机/应用逻辑，互斥执行；供未来常驻 PowerShell watcher 直接调用（接口不变）。
+## 3. 自动切换状态机与匹配
 
-## 3. 自动切换状态机（`profile-automation.ts`，既有 + 本次默认值调整）
+配置模型（`config.ts` 严格校验）：`{ enabled, exitBehavior: 'desktop'|'keep'|'restore', devices: { [deviceKey]: { desktopProfileId?, appLinks: [{ id, processName, executablePath?, profileId, label? }] } } }`。
 
-配置模型（`config.ts` 严格校验同一形状）：
+### 3.1 关联匹配（本轮调整：两轮，路径优先、进程名回退）
 
-```ts
-interface AutomationConfig {
-  enabled: boolean                         // 默认 true：开启自动切换；无任何 devices 条目时不轮询、不切换
-  exitBehavior: 'desktop' | 'keep' | 'restore'  // 退出应用时：回桌面默认 / 保持当前 / 恢复进入前
-  devices: Record<string /* deviceKey */, {
-    desktopProfileId?: string              // 桌面默认配置；缺省用档案默认配置（isDefault）
-    appLinks: Array<{
-      id: string
-      processName: string                  // 归一化：小写、去 .exe、去路径
-      executablePath?: string              // 归一化：小写、正斜杠；存在时按完整路径精确匹配
-      profileId: string
-      label?: string
-    }>
-  }>
-}
-```
+`matchAppLink` 改为两轮：
+1. 第一轮：带 `executablePath` 且与前台可执行文件**完整路径一致** → 命中（同名不同路径时精确路径规则优先）；
+2. 第二轮：按**进程名**匹配（同类按配置顺序取第一条）。
 
-规则要点（已由 13 项单测覆盖）：
-- 仅根据**前台**应用决策；只在传入了与某设备关联匹配的前台应用时才切到该配置（`foreground-matched`）；
-- 同一前台重复观察幂等（不重复写）；同一配置关联多个应用时切到另一应用不重复写，仅更新 app 状态；
-- 未匹配（桌面或未关联应用）：`desktop` → 桌面默认（原因为 `exit-desktop` 或 `desktop-default`）；`keep` → 保持退出应用的配置并进入 hold，后续桌面/未关联应用不再切回；`restore` → 恢复到进入该应用前的配置；`keep` 状态下进入新应用会记录当前配置为进入前状态；
-- 手动切换（`manualSwitch` / 控制器 `notifyManualSwitch`）：记录“手动配置 + 当前前台键”，当前前台不变期间不被自动规则覆盖；前台变化后手动覆盖释放并恢复自动接管；
-- 关闭自动切换（`enabled=false`）：不产生任何切换；重新启用时清空手动覆盖与进入前记录，下次观察恢复评估；
-- 多设备独立；关联指向已删除配置/设备不在档案 → 跳过（`profile-missing`），不影响其它设备；
-- 路径规则优先于仅进程名；路径不匹配的同名进程不会误命中（测试）；
-- 应用失败回退并重试。
+原因（真机发现）：Windows 11 Notepad 的 `C:\Windows\System32\notepad.exe` 是存根，实际运行路径为 `C:\Program Files\WindowsApps\microsoft.windowsnotepad_...\Notepad.exe`；“选择程序”得到的路径与前台路径不同；若路径不匹配即判失败，Notepad 等应用永远无法命中。故路径作为精确优先线索，进程名作为必填主键兜底。代价：同名不同路径且只有一条路径规则时，另一路径的同名进程也会命中（已由单测明确记录）。
 
-> 默认 `enabled` 由 false 调整为 **true**（自动化优先；未配置任何关联/桌面默认前 `devices` 为空、不轮询不写入；用户可在设置/配置中心关闭）。`normalizeAutomationConfig` 忽略 `__proto__/constructor/prototype` 设备键。
+### 3.2 状态机规则（13 项单测）
 
-## 4. 自动切换配置 schema（`config.ts`，新）
+- 仅在关联命中的前台切到该配置（`app-linked`）；同一前台重复观察幂等（`unchanged`）；同一配置关联多应用不重复写；
+- 未匹配（桌面或未关联应用）且当前在应用配置：`desktop` → 桌面默认（`exit-desktop`）；`keep` → 保持当前并进入 `hold`（后续未匹配不再切回）；`restore` → 恢复进入应用前的配置（`exit-restore`）；已在桌面/非应用状态则只切桌面默认（`desktop-default`）；
+- 手动覆盖（`manualSwitch`）：记录「手动配置 + 当前前台键」；当前前台不变期间跳过（`manual-override`）；前台一变立即释放并恢复自动。接线：`profile:activate` 成功后调用（手动应用由 `ProfileService.activate` 写设备，控制器不重复写）；
+- 关闭自动切换（`enabled=false`）：不产生切换；重新启用时清理手动/进入前记录；
+- 多设备独立；关联指向已删除配置 → `profile-missing` 跳过；
+- 应用失败 → `notifyApplyFailed` 回退，下次观察重试；
+- 默认 `enabled` 改为 **true**（devices 为空时无动作）；原型污染设备键在契约与状态机两层拒绝。
 
-```ts
-import {
-  parseAutomationConfig,       // 严格解析 + 规范化
-  validateAutomationConfig,    // 只返 issues
-  getDefaultAutomationConfig,  // { enabled:true, exitBehavior:'desktop', devices:{} }
-  AUTOMATION_LIMITS,
-  EXIT_BEHAVIOR_LABEL,
-} from '../automation/config'
+## 4. 自动切换配置 schema（`config.ts`）
 
-const parsed = parseAutomationConfig(rawAutomation)
-// ok:true  -> { ok:true, config: AutomationConfig, warnings: string[] }
-// 失败     -> { ok:false, config:null, issues: [{ path:'automation.devices.<key>.appLinks[0].processName', message:'不能为空' }] }
-```
+`parseAutomationConfig` 严格（IPC 边界另由 Zod strict 校验）：顶层仅 `enabled/exitBehavior/devices` 且必填；`devices` ≤64 台、键 `[A-Za-z0-9:._#-]` 1–160、禁原型键；每设备仅 `desktopProfileId/appLinks`；`appLinks` ≤64 条，字段 `id/processName/executablePath/profileId/label`；`processName` 必填 trim 非空 ≤128；`profileId` 1–80 `[A-Za-z0-9._-]`；路径 ≤1024 归一化小写正斜杠；label ≤48；重复关联合并并给 warnings。`validateSettingsPatch` 给错误路径加 `settings.` 前缀（如 `settings.automation.devices.<key>.appLinks[0].processName`）。
 
-严格规则（用于 IPC 写入，防止“部分更新”误清空关联；读盘仍走宽容的 `normalizeAutomationConfig`）：
+## 5. 设置存储与 IPC 契约
 
-| 字段 | 规则 |
+- 字段/默认：`language` zh-Hans、`autoStart` false、`minimizeToTray` true、`closeToTray` true、`foregroundPollMs` 1000（500–5000）、`automation` 默认 enabled=true/devices={}。文件 `userData/app-settings.json`，原子写、损坏改名 `.corrupt-<ts>` 回退、订阅通知、`get()` 返回克隆。
+- 写入严格校验：`validateSettingsPatch`（契约 `settingsPatchSchema` strict：字段均可选；automation 必须是**完整对象** `{enabled,exitBehavior,devices}`，防部分更新清空关联；`foregroundPollMs` 整数 500–5000）。
+- 内部 `schemaVersion` 不下发：IPC `toPublicSettings` 剥离后按 `appSettingsSchema` strict 解析；`broadcastSettingsChanged` 同理。
+- `settings:update` 流程：Zod strict → `validateSettingsPatch` →（若有 `autoStart`）先写系统登录项并回读，失败返回 `ok:false + issues` 且**不改设置** → 写设置 → 返回 `{ ok, message, issues, settings }`。失败/成功都带当前完整 settings。
+- `automation:pick-executable`：主进程 `dialog.showOpenDialog`（filters exe）→ `{ executablePath, processName, label }`（取消返回 null）。
+- `profile:activate` 成功后 → `notifyAutomationManual(deviceKey, profileId)` → `engine.manualSwitch`。
+- 设置变更统一广播 `events:settings-changed`，index 侧订阅后更新托盘语言、重配自动切换、广播；renderer hook 刷新。
+
+## 6. 开机自启动（AutoStartController）
+
+- Windows 打包：`{ openAtLogin, path: execPath, args?: ['--hidden'] }`；开发：`{ openAtLogin, path: execPath, args: [appPath, '--hidden'] }`；macOS 仅打包版；Linux 不支持。
+- **本轮修复**：Windows 回读必须用与写入相同的 `{ path, args }` 调 `getLoginItemSettings`（否则 Electron 用默认 argv 比较，会误报 `openAtLogin:false` → 出现「已写注册表但被判失败、设置未保存」的假失败，并留下未清理的登录项）。已由单测覆盖（开发模式含 appPath 与 `--hidden`）。
+- 接线：启动时仅当 `settings.autoStart===true` 调用 `apply(true)`（幂等）；设置页切换时由 IPC 先调 `applyAutoStart`，失败不保存设置。日志 `AUTOSTART_APPLY=…` / `AUTOSTART_SYNC=…`。
+- **真机证据（`10.3）**：开启后 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 出现 `electron.app.Electron` = `"…\electron.exe" "E:\…\unified-device-control" --hidden`（开发模式名称由 Electron 取 `app.name`；安装包内为产品名）；关闭后该值删除、设置回到 `autoStart:false`。**测试后已清理为关闭，无残留注册表项。**
+
+## 7. 托盘与图标
+
+- `TrayController`（注入 `TrayAdapter`）：菜单「显示 KM Hub」/「打开原厂 Hub」（本轮接线**未传** `onOpenHub`，故不出现；能力保留）/ 分隔线 /「退出」；左键与双击 → `onShow`；四语言标签；create/destroy 幂等；创建失败返回 false + `onError`；回调异常隔离；销毁/重建后旧事件不再触发。`createElectronTrayAdapter({ Tray: 子类包装, Menu, nativeImage })` 在 index 装配（Tray 构造签名与 `unknown` 注入类型差异用子类包装兼容）。
+- 接线：`iconPath = app.isPackaged ? join(process.resourcesPath,'tray-icon.png') : join(app.getAppPath(),'resources','tray-icon.png')`；`tooltip 'KM Hub'`；`onShow = showMainWindow`；`onQuit = () => { isQuitting = true; app.quit() }`；`onError` 写日志 `TRAY_ERROR`；启动日志 `TRAY_CREATED={created,iconPath,language}`。
+- **降级**：托盘未创建时 `closeToTray/minimizeToTray` 不生效（关闭即退出）；测试中托盘创建成功（`TRAY_CREATED.created=true`）。
+- 图标：`resources/tray-icon.png` 32×32 RGBA 700 B sha256 `f4dfc195…1b`；`packaging/icon.ico`（与 build/icon.ico 同内容）7 帧 106,883 B sha256 `c036e8c6…72`；Node 解析 + PowerShell `System.Drawing` 加载验证过（波次一）；本轮直接使用，未覆盖。
+
+## 8. 主进程接线（`electron/main/index.ts`）
+
+- **单实例**：正常 GUI 模式在入口最早处 `requestSingleInstanceLock()`，失败 `app.quit()`；`second-instance` → `showMainWindow()`。所有 CLI/smoke 模式（`isCliMode`，含 enumerate/smoke/capture/discover/identity/s6-*/keyboard-ui/routes/profile/catalog/hub 等）不加锁、不建托盘、不启动自动切换，行为不变。
+- `--data-dir` 在取锁前设置 userData：不同数据目录实例互不干扰（测试用临时目录）。
+- `--hidden`：`createWindow({ show: !isHiddenLaunch })`（`ready-to-show` 才 show）；托盘与后台服务/自动切换照常。
+- 窗口事件：`close` → 若 `!isQuitting && tray.created && closeToTray` 则 `preventDefault + hide`，否则标记 `isQuitting=true` 让窗口真正关闭；`minimize` → 若 `tray.created && minimizeToTray` 则 `window.hide()`（Electron minimize 事件不可取消；先最小化再隐藏，`showMainWindow` 会 `restore+show+focus`）；`closed` 清空 `activeWindow`。
+- `showMainWindow()`：存在 → restore/show/focus；不存在 → `createWindow({show:true})`。
+- 启动顺序：`createRuntime()` → 自启动同步（仅 true 时）→ 托盘创建 → 前台检测器 + `AutomationRuntime` → `registerIpcHandlers({...runtime, applyAutoStart, notifyAutomationManual})` → 设置订阅 → `createWindow` → 定时备份 → HID 启动并补同步 → `automation.initialize(settings)` → `APP_READY` 日志。
+- 设置订阅（`settings.subscribe`）：`broadcastSettingsChanged`、`tray.updateLanguage`、`automationRuntime.reconfigure(next)`（重配状态机；轮询间隔变化重建控制器；按启停条件 start/stop）。启停条件：`automation.enabled && Object.keys(automation.devices).length > 0`。
+- 档案变化：`ProfileService` 的 `emit` 接 `handleProfileChanged` → 广播 `profile:changed` + `automationRuntime.onProfilesChanged()`（重建索引 → `engine.configure` → 运行中立即评估）；档案 CRUD/默认/关联变更后不丢自动切换。
+- 手动切换：`profile:activate` 成功 → `automation.manualSwitch`（仅记录，不重复写设备）。
+- 应用失败：`AutomationRuntime.applyProfile` 调 `activateForAutomation`；失败（false/抛错）→ 每设备冷却 `AUTOMATION_COOLDOWN_DEFAULT_MS=10s`（冷却期内直接返回 false 不写设备）；成功清除冷却。
+- 退出：`before-quit` 置 `isQuitting=true`、停自动切换、停 HID/档案服务、销毁托盘；`window-all-closed`：托盘存在且未退出 → 保持后台；否则清理并 `app.quit()`（`closeToTray=false` 与托盘退出都走「标记退出 → 窗口关闭 → window-all-closed 清理 → quit」）。
+- 日志标签（stdout，供真机验证）：`TRAY_CREATED` / `TRAY_ERROR` / `APP_READY` / `AUTOSTART_APPLY` / `AUTOSTART_SYNC` / `AUTOMATION_DECISION`（含 filtered/foregroundKey/appLinkId/switches/skipped）/ `AUTOMATION_ERROR` / `AUTOMATION_DETECT_ERROR` / `AUTOMATION_INIT_ERROR`。
+
+### 8.1 `ProfileService.activateForAutomation`
+
+- 已是活动配置：无 pending 或未连接 → 返回 true 不写；有 pending 且在线 → 尝试补写并返回是否 verified；
+- 切换：`store.setActive`（值标 pending）→ 未连接：本地切换、返回 true；已连接：`syncActive`（写入→回读，复用 `writeReportRate`）；全部成功/无待写 → true；失败/回读不一致 → 回退活动配置到切换前并返回 false；
+- **不生成“更改时备份”**（手动 `activate` 仍会备份）；发生异常返回 false。
+- 仅写入档案已验证能力（当前 RS7 `keyboard.polling_rate`），未验证能力不进入档案、不写入。
+
+## 9. UI 接线
+
+- **设置页**（`settings.tsx`）：
+  - 外观：主题（localStorage 不变）、语言显示「简体中文」（i18n 后接）；设备：搜索时展开分组 / 搜索时打开设备页（均补 `aria-label`，真实开关）；
+  - 启动与行为：开机启动、最小化到托盘、关闭窗口时最小化到托盘（真实开关，保存中禁用，失败显示一行原因并回到实际值，不假成功）；
+  - 自动切换：前台应用自动切换配置开关；
+  - 不暴露轮询间隔等高级项（保持简洁）。
+- **配置中心**（`profiles.tsx` + `automation-panel.tsx`）：
+  - 顶部「自动切换」卡片：标题 + 开启/关闭徽标 + 开关 + 「离开应用时」分段（回到桌面默认 / 保持当前 / 恢复进入前，tooltip 短句）；
+  - 每设备卡片：桌面默认配置下拉（「档案默认」= 不写 `desktopProfileId`；或选具体档案）；关联应用列表（应用名/短路径、使用配置下拉、删除）；空态「暂无关联」；「添加应用」Dialog：选择程序（系统文件对话框选 .exe，自动填名称/进程名/路径）、应用名称、进程名（必填）、可执行文件路径（可选）、使用配置；添加即持久化；删除/改配置/改桌面默认即持久化；
+  - 保存统一走 `updateSettings({ automation: nextFullConfig })`（完整对象）；失败显示首条 issue 短句。
+- **设置状态 hook**（`state/settings-store.tsx`）：读取 `getSettings`、订阅 `onSettingsChanged`、保存后回填 `result.settings`；失败保留当前状态并显示首条问题；`saving` 期间禁用开关防连点。
+- 证据（DOM，`10.4）：设置页 6 个开关 `aria-label` 与状态正确；配置中心显示「自动切换 开启 / 离开应用时 回到桌面默认 保持当前 恢复进入前 / ATK RS7 RGB / 自动切换 开启 / 桌面默认配置 默认配置 / 关联应用 / 记事本 …/system32/notepad.exe 竞技 / 添加应用」。
+
+## 10. 真机 / 桌面验证（2026-12-20 00:20–01:55，临时数据目录 `_toolchain/platform-test-data`）
+
+> 全部验证以独立 `--data-dir` 临时目录启动真实 Electron 应用，并通过 CDP 读取界面/调用 preload API、PowerShell 读窗口/注册表、真实键盘/点击切换前台、真实 RS7 写入/回读；测试后设备恢复 1000 Hz、自启动清理为关闭、测试实例已退出、无残留 electron 进程。
+
+### 10.1 托盘与进程生命周期
+
+| 项 | 结果 |
 | --- | --- |
-| 顶层 | 仅允许 `enabled` / `exitBehavior` / `devices`；**三者必填**；未知字段报错 |
-| `enabled` | boolean |
-| `exitBehavior` | `desktop` / `keep` / `restore` |
-| `devices` | 对象；≤64 台；键仅允许 `[A-Za-z0-9:._#-]` 1–160 字符；禁止原型污染键；每项对象，仅允许 `desktopProfileId` / `appLinks` |
-| `desktopProfileId` | 可选；字符串 trim 后 1–80；`[A-Za-z0-9._-]` |
-| `appLinks` | 可选数组；≤64 条；每条仅允许 `id/processName/executablePath/profileId/label` |
-| `processName` | 必填；trim 非空；≤128；无控制字符；归一化后非空 |
-| `profileId` | 必填；1–80；`[A-Za-z0-9._-]` |
-| `executablePath` | 可选；≤1024；无控制字符；空白视为未提供；归一化后写入（小写正斜杠） |
-| `label` | 可选；trim 后 ≤48；无控制字符；空白视为未提供 |
-| `id` | 可选；1–64；`[A-Za-z0-9._-]`；缺省由规范化生成（`link-N`） |
-| 重复关联 | 同设备内 processName/executablePath/profileId 相同 → 合并，`warnings: ['存在重复的关联应用，已合并']` |
+| 托盘创建 | 启动日志 `TRAY_CREATED={"created":true,"iconPath":"…resources/tray-icon.png","language":"zh-Hans"}`（Electron `Tray` 实例化成功；图标文件加载校验见 `7） |
+| **托盘菜单/图标点击** | **未验证**：本机通知区域被 BitDock（`BitTrayBlock`，UIA 无子节点）接管/遮挡；无法可靠定位 KM Hub 图标；Win+B+Enter 打开溢出只见 BitDock/网易UU远程/蓝牙设备。**如实记录**：托盘菜单项、四语言、`onQuit`/`onShow` 回调由 `tests/tray.test.ts` 8 项覆盖，但未被真实鼠标点击 |
+| 关闭按钮 → 托盘 | CDP 点击标题栏 `button[aria-label="关闭"]`（调用 `window:control close`）→ PowerShell：主窗口 `MainWindowHandle=0 / 标题空`（隐藏），`electron` 进程 4 个仍存活（main+GPU+utility+renderer）；HID 后台服务继续运行 |
+| 托盘「显示」恢复（等效路径） | 关闭态启动第二实例 → 第二进程快速退出（仅缓存告警），原进程（pid 78472）窗口 `visible=true`、`hwnd=139201420`、`minimized=false`；单实例锁 + `second-instance` → `showMainWindow` 生效（托盘 `onShow` 使用同一函数） |
+| 最小化按钮 | 点击 `button[aria-label="最小化"]` → 窗口隐藏（`MainWindowHandle=0`、4 进程存活），前台自然切到 Notepad；符合 minimizeToTray=true |
+| closeToTray=false → 真退出 | 设置页点关闭「关闭窗口时最小化到托盘」（`closeToTray:false` 已持久化）→ 点标题栏关闭 → 2.5s 后 `0` 个 electron 进程、后台 job `completed`；再次启动后设置仍为 false；随后通过设置页恢复 true |
 
-返回的 `config` 已归一化（进程名/路径小写、id 补全/去重）。`AUTOMATION_LIMITS` 与校验规则共用同一组常量。
+### 10.2 自动切换（真实 RS7 + 真实前台切换）
 
-## 5. 应用设置（`app-settings-store.ts`）
+测试配置（临时数据目录）：默认配置 1000 Hz；新建「竞技」2000 Hz；桌面默认 = 默认配置；关联应用 = Notepad → 竞技（exe 路径选 `C:\Windows\System32\notepad.exe`，真机前台路径为 WindowsApps 包路径 → 由进程名回退命中）。手动/自动写入均以回读为准（`activateForAutomation` 走 `writeReportRate`）。
 
-文件：`userData/app-settings.json`（原子写 tmp+rename；损坏改名 `.corrupt-<ts>` 回退默认；订阅通知；`get()` 返回克隆）。字段：
-
-| 字段 | 默认 | 说明 |
+| 步骤 | 前台 | 观测（profiles snapshot + 日志） |
 | --- | --- | --- |
-| `language` | `zh-Hans` | `zh-Hans / zh-Hant / en / ja` |
-| `autoStart` | `false` | 开机自启动（需求 `12.3 默认关闭） |
-| `minimizeToTray` | `true` | 最小化窗口时收起到托盘（新增） |
-| `closeToTray` | `true` | 关闭窗口时最小化到托盘（需求 `12.4） |
-| `foregroundPollMs` | `1000` | 前台轮询间隔，500–5000 整数（新增；越界运行时钳制） |
-| `automation` | 见 `4 默认 | 自动切换配置（默认 enabled=true、devices={}） |
+| 建立档案 | — | 手动「激活竞技 + 设 2000」回读 verified；「切回默认」回读 1000 verified；备份 4 份（均为手动更改备份） |
+| 启用自动切换 | Notepad | `updateSettings` 保存成功（devices 1、link notepad→竞技）；轮询后：`switches:[{profileId:"…2-5sb4",reason:"app-linked"}]` → 活动配置「竞技」`2000:applied`；备份仍 4 份（自动切换不产生备份） |
+| **Alt-Tab / 聚焦 KM Hub 自身** | KM Hub（electron） | `filtered:"self"`、`switches:[]`、`skipped:[]`；活动配置保持「竞技」2000 applied；无写入、无状态变化（连续多轮均 self） |
+| 切到未关联应用 | DSH NEXT | `filtered:"app"`、`switches:[{profileId:"…1-rwg8",reason:"exit-desktop"}]` → 活动配置「默认配置」`1000:applied`；备份 4 份 |
+| 桌面壳前台 | 任务栏（explorer，Win+B 聚焦时） | 日志 `filtered:"desktop"`、`foregroundKey:null`、`switches:[{reason:"exit-desktop"}]` → 默认配置 1000 |
+| 手动覆盖保持 | Notepad（仍在前台） | 手动 `activateProfile` 回读 verified 1000 → 活动默认（`source:manual`）；随后多轮 `skipped:[{reason:"manual-override"}]`，保持默认 1000 不被自动切回；此手动操作产生 1 份更改备份（4→5） |
+| 手动覆盖释放 | DSH NEXT | 前台变化后 `skipped` 不再含 manual-override（`unchanged`）；手动记录释放；再切回 Notepad → `app-linked` 回「竞技」2000 applied；再切 DSH → `exit-desktop` 回默认 1000 |
+| 重启持久化 | 重启应用（同一数据目录） | `APP_READY: automationEnabled=true, automationDevices=1, pollMs=1000`；`getSettings` 含关联/桌面默认；启动时前台为自身 → 连续 `self` 跳过；聚焦 Notepad → `switches:[{reason:"app-linked"}]` → 「竞技」2000 applied；备份 5 份不变 |
+| 关闭自动切换 | Notepad→先切到竞技 2000；关闭开关后切 DSH | 关闭后 `getSettings.automation.enabled=false`；切到 DSH 等 4s：活动配置**保持「竞技」2000**、日志无新 `AUTOMATION_DECISION`（轮询已停）；重新开启（DSH 前台）→ `exit-desktop` 回默认 1000 |
+| --hidden 启动 | 隐藏启动后聚焦 Notepad | `APP_READY hidden=true`、`TRAY_CREATED.created=true`；所有 electron 进程 `HWND=0`（无可见窗口）；CDP 可访问；隐藏期间自动切换仍生效：活动变「竞技」2000 applied；随后启动第二实例 → 原实例窗口 `visible=true` |
+| 最终设备状态 | — | 活动配置「默认配置」`1000:applied`；`readKeyboardReportRate` 实测 `1000`；备份 5 份；测试实例已退出（0 electron） |
 
-- 读盘宽容：缺省/非法字段回退默认；`foregroundPollMs` 非数字回退 1000、越界钳制。
-- **写入严格校验**：`validateSettingsPatch(input) → { path, message }[]`（空数组=合法）：只允许上述 6 个字段 + `automation`；布尔严格；`language` 枚举；`foregroundPollMs` 整数 500–5000；`automation` 走 `parseAutomationConfig` 并给错误路径加 `settings.` 前缀（如 `settings.automation.devices.<key>.appLinks[0].processName`）。
-- `applySettingsPatch(base, patch)`：合并（不修改 base）；`update(patch)` 运行时宽容、内部调用它。
-- 波次二 IPC 可直接用 `validateSettingsPatch`（或在 contracts 用等价 Zod strict 后再调 `update`；至少保证非法 automation 不落盘）。
+失败/边界实测：自动切换真机未触发写入失败（2000↔1000 均 verified）；失败回退、10s 冷却、冷却期不写、到期重试、抛错冷却由 `tests/automation-runtime.test.ts` 覆盖。
 
-## 6. 开机自启动（`auto-start.ts`，既有）
+### 10.3 开机自启动（真机注册表）
 
-- `buildLoginItemSettings(enabled, context)`：Windows 打包版 `{ openAtLogin, path: execPath, args: extraArgs? }`；Windows 开发版 `{ openAtLogin, path: execPath, args: [appPath, ...extraArgs] }`；macOS 打包版 `{ openAtLogin }`。
-- `AutoStartController(api, context)`：`read()` / `apply(enabled)` / `sync(enabled)`；`setLoginItemSettings` 后**回读** `getLoginItemSettings()` 核对，不一致/异常返回 `ok:false` + error（不抛出、不谎报）；Linux 返回不支持；macOS 开发模式拒绝写入登录项。
-- 波次二装配：`new AutoStartController(app, { platform: process.platform, execPath: process.execPath, appPath: app.getAppPath(), isPackaged: app.isPackaged, extraArgs: ['--hidden'] })`。**默认关闭时不调用 set**；仅在开启或用户切换开关时写入；失败回写提示且不把设置改成成功。
-- 真实注册表写入/删除、`--hidden` 开机启动、卸载清理**尚未实测**（波次二验收：`reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run` 出现/消失 KM Hub 项，测试后清理）。
+| 步骤 | 结果 |
+| --- | --- |
+| 设置页点「开机启动」开 | `AUTOSTART_APPLY={"enabled":true,"ok":true,"openAtLogin":true,"error":null}`；`getSettings.autoStart=true`、开关 `aria-checked=true` |
+| 注册表读回 | `reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run`：`electron.app.Electron    REG_SZ    "E:\…\electron.exe" "E:\…\unified-device-control" --hidden`（路径 + 参数与预期一致；开发模式值名由 Electron app.name 决定） |
+| 设置页点「开机启动」关 | `AUTOSTART_APPLY={"enabled":false,"ok":true,"openAtLogin":false,"error":null}`；`getSettings.autoStart=false`、开关 `false`；`reg query` 中该项已消失（仅 `---END---`）；`app-settings.json` `autoStart:false` |
+| 清理 | 已保持关闭；无残留注册表项（`reg query` 匹配 0 条） |
 
-## 7. 托盘与图标（`tray.ts`，新）
+- 首轮曾因回读参数不一致报「登录项状态与期望不一致」并留下注册表项、设置未保存；修复后第二轮验证通过，并已通过「开→关」清理归零。**注意**：开发模式注册的是 `electron.exe + 工程目录 + --hidden`，仅用于验证；打包后以安装 exe 为准，安装路径变化需重新开关；卸载清理待安装包阶段验证。
 
-### 7.1 API
+### 10.4 设置/配置中心 UI
 
-```ts
-new TrayController({
-  iconPath,                        // 开发 join(app.getAppPath(),'resources','tray-icon.png')；打包 join(process.resourcesPath,'tray-icon.png')
-  language?: 'zh-Hans'|'zh-Hant'|'en'|'ja',
-  tooltip?: 'KM Hub',
-  onShow,                          // 显示/恢复/聚焦主窗口
-  onOpenHub?,                      // 可选：菜单“打开原厂 Hub”
-  onQuit,                          // 退出（调用方置 quitting=true 后 app.quit）
-  adapter: createElectronTrayAdapter({ Tray, Menu, nativeImage }),
-  onError?,
-})
-controller.create(): boolean       // 幂等；失败返回 false 不抛出
-controller.destroy(): void         // 幂等；销毁后旧菜单/托盘事件不再触发
-controller.updateLanguage(lang)    // 重建菜单（改语言时调用）
-controller.created / currentLanguage / menuTemplate()
-```
+- 设置页开关（DOM `aria-label` → `aria-checked`）：搜索时展开分组 `true`、搜索时打开设备页 `false`、开机启动 `false`、最小化到托盘 `true`、关闭窗口时最小化到托盘 `true`、自动切换 `true`（随后通过真实点击逐一验证了开机启动/关闭到托盘/自动切换，见 `10.2/`10.3）。
+- 配置中心 DOM：`自动切换 开启` / `离开应用时 回到桌面默认 保持当前 恢复进入前` / `ATK RS7 RGB` / `自动切换 开启` / `桌面默认配置 默认配置` / `关联应用` / `记事本 …/system32/notepad.exe 竞技` / `添加应用` / 档案卡「默认配置 回报率 1000 Hz 当前 已应用」「竞技 回报率 2000 Hz 应用 设为默认」。
+- 「选择程序」系统文件对话框与导入/导出对话框的**实际默认目录**：本轮改为 `app.getPath('documents')`（导出 `join(documents, fileName)`）与代码审查通过；**未用人工点击系统对话框逐项确认默认目录**（测试中通过 IPC 直接配置关联；对话框打开需人工交互）。请 lead 或用户在验收时顺带目视确认：导出默认在「文档」且文件名保留 `ATK-<配置名>.json`、导入默认在「文档」、选择程序默认在「文档」。
 
-- 菜单：`显示 KM Hub` / `打开原厂 Hub`（传了 `onOpenHub` 才有）/ 分隔线 / `退出`；左键点击与双击托盘图标 → `onShow`。
-- 四语言标签：zh-Hans（显示 KM Hub / 打开原厂 Hub / 退出）、zh-Hant（顯示 KM Hub / 開啟原廠 Hub / 結束）、en（Show KM Hub / Open Original Hub / Quit）、ja（KM Hub を表示 / メーカー Hub を開く / 終了）。
-- 失败语义：创建托盘失败返回 false 并回调 `onError`；**接线方必须降级**（托盘不可用时关闭“关闭最小化到托盘”，否则窗口隐藏后无法恢复）。菜单构建失败不销毁托盘；回调异常被捕获并交 `onError`。
-- 不直接 import electron（测试零 Electron 依赖）；`createElectronTrayAdapter` 只接收 `Tray/Menu/nativeImage` 结构对象。
-
-### 7.2 图标（自绘，不复用厂商 Logo）
-
-- 图形：橙色圆角底（`#ff7a3d → #e8430c` 垂直渐变）+ 白色闪电（与标题栏 Zap 标记一致）；4×4 超采样抗锯齿。
-- 生成：`node scripts/generate-icons.mjs`（纯 Node + zlib，无依赖）：
-  - `resources/tray-icon.png`：32×32 RGBA PNG，**700 B**，sha256 `f4dfc195949e1419dfdd5f4993f07ca529820d1d0f0c99c90523077dc1ed221b`
-  - `build/icon.ico`：7 帧（16/24/32/48/64/128 BMP 帧 + 256 PNG 帧），**106,883 B**，sha256 `c036e8c63444e3dbd34fed09908300aa362127deea4c4eb6eae09be627c74c72`
-- 验证：Node 解析 PNG IHDR=32×32/bitDepth 8/RGBA 并解压预览（闪电形状可见）；ICO 目录 7 帧、BMP 帧 magic `28000000`、256 帧 magic `89504e47…`；PowerShell `System.Drawing.Bitmap.FromFile` 加载 PNG=32×32（中心像素白色），`System.Drawing.Icon` 加载 ICO=32×32。
-- **Git 注意**：仓库 `.gitignore` 含 `build/`，`build/icon.ico` 默认被忽略，需 lead 在提交时 `git add -f`，或把规则改为 `build/*` + `!build/icon.ico`（`.gitignore` 不在本代理 write scope，未改）。`resources/` 未被忽略。
-
-## 8. 验证（本次实际运行）
+## 11. 回归与门禁（真实结果）
 
 | 命令 | 结果 |
 | --- | --- |
-| `pnpm vitest run tests/foreground.test.ts tests/automation-controller.test.ts tests/app-settings-store.test.ts tests/profile-automation.test.ts tests/automation-config.test.ts tests/tray.test.ts tests/auto-start.test.ts` | **71/71 通过（7 文件）**：foreground 16、controller 10、settings 9、profile-automation 13、config 9、tray 8、auto-start 6 |
-| 目标模块 eslint（platform/automation + 上述测试） | 0 error |
-| `node scripts/generate-icons.mjs` | 成功；产物尺寸/hash 见 `7.2 |
-| 真实前台检测 + 分类 | 见 `2.2：KM Hub 窗口 → `CLASSIFY=self`，266ms |
-| 全仓 `pnpm typecheck` / `pnpm lint` / `pnpm test` | **当前被他人未完成改动阻断**：`electron/main/index.ts`（exec-devices 正在编辑，报 `'}' expected`，1059 行）；`rs7-keyboard-adapter.ts` / `keyboard-control.ts` 有未提交改动导致 `RS7_REPORT_RATES` 未使用（非本模块文件，未触碰）。本模块范围无类型/静态错误。 |
+| `vitest run`（本模块 9 个文件） | **84/84 通过**：foreground 16、controller 10、config 9、tray 8、app-settings 9、auto-start 6、profile-automation 13、runtime 8、settings-contracts 5（另有 `profile-service.test.ts` 17 项含新增 5 项；合计平台相关 101 项通过） |
+| `electron-vite build` | 成功（renderer 1,561.40 kB / CSS 61.90 kB；main/preload 构建通过） |
+| `electron . --smoke` | `SMOKE_OK`，crashed=false，exit 0 |
+| `electron . --ui-routes-smoke` | 9 页全部 `ok:true`，`consoleErrors:[]`；settings 页含「启动与行为」，profiles 页含「自动切换」；exit 0 |
+| `electron . --keyboard-ui-smoke` | `ok:true`；回报率 1000 Hz（当前）、灯光只读；exit 0 |
+| `electron . --catalog-ui-smoke` ×3（各自临时 `--data-dir`） | **3/3 全部通过（exit 0）**：含 `search auto-open detail: ok`、`settings reflect saved`、`platform switches present`、`settings toggle persisted`。修复：autoOpen 步骤由固定 `pause(900)` 改为每 100ms 轮询 `main h1 == 设备详情` 且含设备名（超时 4s）；设置开关断言改用 `aria-label` 精确读取 |
+| `pnpm test`（全仓，含 i18n 并行改动） | **35/38 文件、285/292 通过**；失败 7 项：5 项来自 i18n 代理进行中的 `tests/device-catalog.test.ts`（2）与 `tests/hub-view.test.ts`（supportLabel→supportLabelKey，4）——非本模块；1 项为 `auto-start.test.ts` 新增断言位置错误（已修，本模块 9 文件重跑 84/84）；其余为 device-catalog 解析相关。i18n 接线完成后需 lead 复跑全量 |
+| `pnpm typecheck`（全仓） | 当前被 i18n 进行中改动阻断：`tests/device-catalog.test.ts`（TS2554 多处）、`tests/hub-view.test.ts`（`supportLabel` 不存在，应为 `supportLabelKey`）。本模块负责人范围无类型错误（tsc 报错仅上述文件） |
+| `pnpm lint`（全仓） | 当前 6 error 均在 i18n 进行中文件：`device-card.tsx:147`、`device-detail.tsx:360`、`devices.tsx:650/721/722/818`（unsafe assignment，error typed value，来自 i18n key 类型未收口）；本模块修改文件 0 error |
 
-## 9. 接线计划（波次二，共享文件释放后执行）
+> 结论：本模块自身门禁（类型/静态/构建/平台单测/平台相关 smoke）全部通过；全仓门禁与全量单测需等 i18n 代理收口后复跑。
 
-> 以下为逐文件改动点；届时应把新增/修改文件、验证结果同步到 `STATUS.md` / `README.md` / `C1-PROFILES.md`。UI 遵守《UI 简洁性与文案规范》：只放开关/下拉/列表/短标签，不写长说明；失败提示一行短句。
+## 12. 已知限制与未验证
 
-### 9.1 `electron/shared/contracts.ts`（唯一通道/契约源）
+1. **托盘菜单真实点击未验证**（见 `10.1）：BitDock 接管通知区域；托盘创建=true、图标加载、菜单模板与回调单测通过；「显示」恢复由第二实例（同一 `showMainWindow`）真实验证；「退出」由 `closeToTray=false` 真退出路径（同一 `isQuitting + `before-quit`/`window-all-closed` 清理链）验证。
+2. **桌面/Win+D**：本机 Win+D 被 BitDock 接管 → 前台为 BitDock.exe（未关联应用，同样走退出策略）；纯 Progman/WorkerW、开始菜单、锁屏由单测覆盖；任务栏（`Shell_TrayWnd`）真实前台已触发 `desktop`。其余桌面壳未逐一实拍。
+3. **导入/导出/选择程序对话框默认目录**未人工目视确认（见 `10.4）；代码已改为文档目录。
+4. **Win11 Notepad 路径**：System32 存根 vs WindowsApps 实际路径 → 关联匹配按进程名回退（`3.1）；同名不同路径的应用无法只靠路径区分。
+5. **检测开销**：每次 PowerShell ≈0.25s；1000ms 轮询约 25% 墙钟等待（CPU 低）；后续可换常驻 watcher（`detectForeground` 接口不变）。检测失败/超时保持现状（不误切）。
+6. **自动切换写入副作用**：仅 RS7 回报率进入档案；写入触发设备短暂重枚举，冷却 10s + 幂等 + 同值不写（`KeyboardControlService`）降低风险；实测 2000↔1000 写入均 verified。
+7. **手动/自动边界**：手动切换只在当前前台不变期间保持；前台一变即恢复自动（UI 用短标签/无长说明；本次未在设备详情加「自动/手动/桌面」来源标签——可选后续）。
+8. **自启动**：开发模式注册项名称 `electron.app.Electron`；打包/安装/卸载清理待安装包阶段（researcher）；项目目录移动后旧注册表项失效需重新开关（已文档说明）。
+9. **i18n**：语言值与托盘菜单四语言已持久化/使用；界面文案 i18n 由 i18n 代理接线；设置页语言暂显示「简体中文」。
+10. **多设备**：状态机/运行时/冷却按设备键独立；真机仅 RS7 一台可配；鼠标 Z1 离线未验证（不进入档案/自动切换）。
+11. **编辑中的他人文件**：`electron/main/index.ts` 等共享文件现含本代理改动；请 lead 复核时按 `15 清单区分并发改动（i18n 代理的 dictionaries/routes/device-catalog/hub-view 等不在本代理范围）。
+12. **未提交**：按 lead 指示未 commit/push；改动全在工作区。
 
-1. 新增 automation 类型/校验（与 `automation/config.ts` 形状一致，Zod strict；主进程仍可再用 `parseAutomationConfig` 复核）：
-   - `appLinkSchema { id?: string; processName: string; executablePath?: string; profileId: string; label?: string }`
-   - `automationDeviceSchema { desktopProfileId?: string; appLinks: appLinkSchema[] }`
-   - `automationConfigSchema { enabled: boolean; exitBehavior: z.enum(['desktop','keep','restore']); devices: z.record(z.string(), automationDeviceSchema) }`（strict；长度上限与 config.ts 一致，或仅类型校验后由主进程 `parseAutomationConfig` 做严格校验并返回 issues）
-   - `appSettingsSchema { language, autoStart, minimizeToTray, closeToTray, foregroundPollMs, automation }`（返回给 renderer 的完整状态；不含 schemaVersion 亦可）
-   - `settingsPatchSchema`：strict，字段均可选；`language` 枚举；`foregroundPollMs` int 500–5000；`automation` = automationConfigSchema（**完整对象**，避免部分更新误清空；若允许部分更新则 ipc 必须 merge 后再校验）。
-   - `settingsUpdateResultSchema { ok: boolean; issues?: { path: string; message: string }[]; settings?: AppSettings }`（失败时带 issues；成功时带最新 settings）
-   - `foregroundAppSchema { processName: string; executablePath: string | null; windowTitle: string | null }`（“取当前前台应用”返回；不返回 pid/className 也不用广播）。
-   - `settingsChangedEventSchema { settings: AppSettings }`。
-2. `IpcChannel` 增加：
-   - `settingsGet: 'settings:get'`、`settingsUpdate: 'settings:update'`、`settingsChangedEvent: 'events:settings-changed'`、
-   - `automationCaptureForeground: 'automation:capture-foreground'`；
-   - 可选（若显示运行/来源状态）：`automationState: 'automation:state'`、`automationStateChangedEvent: 'events:automation-state-changed'`（payload 仅含 `{ enabled, running, foregroundKind: 'app'|'desktop'|'self'|null, active: Record<deviceKey, { profileId, source }> }`，不含原始窗口标题/路径）。
+## 13. 使用与验证命令
 
-### 9.2 `electron/main/ipc.ts`
+- 启用/配置：设置 → 自动切换开关；配置中心 → 每设备「自动切换」区设桌面默认、关联应用（选择程序或手填进程名/路径）、使用配置；离开应用时在配置中心顶部选择策略（三选一，两处共享同一份 automation，改后读回刷新）。
+- 手动应用配置（配置中心「应用」/设备详情档位）：当前前台不变期间保持；切到其他窗口后恢复自动。
+- 退出：托盘菜单「退出」（真实点击未验证）或关闭「关闭窗口时最小化到托盘」后点 X；真正退出会停止 HID 监测与自动切换。
+- 测试隔离：`pnpm exec electron . --data-dir="<绝对路径>"`；验证日志（`TRAY_CREATED`/`APP_READY`/`AUTOSTART_APPLY`/`AUTOMATION_DECISION`）写到进程 stdout。
+- 复跑本模块测试：`pnpm exec vitest run tests/foreground.test.ts tests/automation-controller.test.ts tests/automation-config.test.ts tests/automation-runtime.test.ts tests/profile-automation.test.ts tests/tray.test.ts tests/auto-start.test.ts tests/app-settings-store.test.ts tests/settings-contracts.test.ts tests/profile-service.test.ts`。
+- `catalog:ui-smoke` 建议加 `--data-dir` 隔离；本代理使用的临时目录 `_toolchain/platform-test-data`、`_toolchain/platform-test/` 为本地验证辅助（未入库）。
 
-- `IpcDependencies` 增加 `settings: AppSettingsStore`、`automation: { getForeground: () => Promise<ForegroundApp | null>; getState?: () => AutomationStatus }`（由 index 注入，避免 ipc 直接持有检测器/控制器）。
-- 新增 handlers：
-  - `settings:get` → `dependencies.settings.get()`。
-  - `settings:update`：
-    1. `const patch = settingsPatchSchema.parse(raw)`；
-    2. `validateSettingsPatch(patch)` 仍非空 → 返回 `{ ok:false, issues }`（不落盘）；
-    3. 若 `patch.autoStart !== undefined`：先调用注入的 `applyAutoStart(patch.autoStart)`（`AutoStartController.apply`）；失败 → 返回 `{ ok:false, issues:[{ path:'settings.autoStart', message:'开机启动设置失败' }] }`，**不改设置**；
-    4. `const next = dependencies.settings.update(patch)`；返回 `{ ok:true, settings: next }`；
-    5. 备注：index 侧订阅 `AppSettingsStore.subscribe` 后统一处理：`tray.updateLanguage`、`controller` 启停/重配置、`settingsChanged` 广播（推荐，避免 ipc 与 index 双处维护）。
-  - `automation:capture-foreground` → `const app = await deps.automation.getForeground(); if (!app) return null; const kind = classifyForeground(app, { execPath: process.execPath }); if (kind !== 'app') return null; return { processName: normalizeProcessName(app.processName), executablePath: app.executablePath, windowTitle: app.windowTitle }`（self/desktop 返回 null，避免把 KM Hub/桌面当应用关联）。
-  - 可选 `automation:state` → 返回运行/活动摘要（不含前台原始信息）。
-- 所有入参 Zod strict；回参 Zod parse。
+## 14. 关键设计决策（供复核）
 
-### 9.3 `electron/preload/index.ts`
+- 自动切换默认 `enabled=true`，但**无任何设备条目时不轮询**（启停条件 `enabled && devices 非空`），避免空转 PowerShell。
+- self 完全跳过、检测失败保持现状；不把“无窗口/出错”当作桌面。
+- 路径优先 + 进程名回退（Win11 包应用路径差异）；精确路径规则优先于仅进程名规则（单测固化）。
+- 手动切换由 `ProfileService.activate` 写设备、控制器只记录不重复写；自动切换走 `activateForAutomation`（不备份、失败回退、未连接只切本地）。
+- 每设备 10s 失败冷却（失败才冷却，成功清零）；重复观察幂等。
+- `closeToTray=false` 时关闭即真退出（不留在后台无窗口）；托盘存在时仅 `closeToTray=true` 隐藏；`before-quit` 与 `window-all-closed` 幂等清理。
+- `--data-dir` 在单实例锁前生效；CLI/smoke 模式不参与单实例锁、不建托盘、不启自动切换。
+- `schemaVersion` 不下发 renderer；automation 写入必须完整对象；设置更新失败不落盘（尤其开机启动失败）。
+- Electron `getLoginItemSettings` 回读必须带相同 `path/args`（本轮实测踩坑并修复）。
+- 托盘创建失败自动降级（close/minimize 拦截仅在 `trayController.created` 时生效）。
+- minimize 事件不可取消：采用“最小化后隐藏”，显示时 `restore+show+focus`。
 
-- 类型导入 `AppSettings`、`SettingsUpdateResult`、`ForegroundApp`（或 capture 结果类型）。
-- 暴露：
-  - `getSettings(): Promise<AppSettings>`
-  - `updateSettings(patch: SettingsPatch): Promise<SettingsUpdateResult>`
-  - `onSettingsChanged(listener): () => void`（用 `settingsChangedEventSchema.safeParse`）
-  - `captureForegroundApp(): Promise<ForegroundApp | null>`
-  - 可选 `getAutomationState()` / `onAutomationStateChanged`。
-- 仍不暴露 ipcRenderer/任意 channel。
+## 15. 本轮变更文件（均未提交）
 
-### 9.4 `electron/main/index.ts`（核心接线）
+- 修改（共享/主进程）：`electron/shared/contracts.ts`、`electron/main/ipc.ts`、`electron/preload/index.ts`、`electron/main/index.ts`、`electron/main/profile/service.ts`、`electron/main/platform/app-settings-store.ts`、`electron/main/platform/auto-start.ts`、`electron/main/automation/profile-automation.ts`。
+- 修改（renderer）：`src/renderer/src/pages/settings.tsx`、`src/renderer/src/pages/profiles.tsx`。
+- 新增：`electron/main/automation/runtime.ts`、`src/renderer/src/components/app/automation-panel.tsx`、`src/renderer/src/state/settings-store.tsx`、`tests/automation-runtime.test.ts`、`tests/settings-contracts.test.ts`。
+- 修改（测试）：`tests/app-settings-store.test.ts`、`tests/auto-start.test.ts`、`tests/profile-automation.test.ts`、`tests/profile-service.test.ts`（另含波次一已提交的 `tests/foreground.test.ts` 等）。
+- 文档：本文件、`docs/STATUS.md`、`README.md`、`docs/C1-PROFILES.md`、`docs/COMPATIBILITY.md`（必要处）。
+- 未触碰：`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`.gitignore`、`electron-builder.yml`、`packaging/`、`release/`、`scripts/generate-icons.mjs`、`resources/tray-icon.png`、`docs/DEVICE-MANAGEMENT.md`、`docs/QA-REPORT.md`、`docs/TEST-CHECKLIST.md`、`docs/PLAN-REMAINING.md`、`docs/FIXES-2026-12-19.md`、`src/renderer/src/pages/devices.tsx`、`device-detail.tsx`、`library.tsx`、以及 i18n 代理正在修改的 dictionaries/routes/device-catalog/hub-view。
 
-**单实例**（仅正常 GUI 模式，不能影响 CLI 模式）：
-```ts
-const isCliMode = isEnumerateMode || isSmokeMode || isCaptureMode || isDiscoverMode || isIdentityMode || isS6MouseProbeMode || isS6MouseVerifyMode || isS6KeyboardProbeMode || isS6KeyboardVerifyMode || isKeyboardUiSmokeMode || isUiRoutesSmokeMode || isProfileSmokeMode || isHubProbeMode || isHubOpenSmokeMode
-if (!isCliMode) {
-  if (!app.requestSingleInstanceLock()) { app.quit(); return }
-  app.on('second-instance', () => showMainWindow())
-}
-```
+## 16. 遗留项 / 后续建议
 
-**启动参数**：`const isHiddenLaunch = process.argv.includes('--hidden')`。
-
-**运行时新增依赖**（正常模式组装，CLI 模式不建托盘/不轮询）：
-- `settingsStore = new AppSettingsStore(app.getPath('userData'))`
-- `foregroundDetector = createForegroundDetector({ onError: (e) => log })`
-- `autoStart = new AutoStartController(app, { platform: process.platform, execPath: process.execPath, appPath: app.getAppPath(), isPackaged: app.isPackaged, extraArgs: ['--hidden'] })`
-- 托盘：`const trayAdapter = createElectronTrayAdapter({ Tray, Menu, nativeImage })`；`trayCtl = new TrayController({ iconPath: app.isPackaged ? join(process.resourcesPath,'tray-icon.png') : join(app.getAppPath(),'resources','tray-icon.png'), language: settings.language, onShow: showMainWindow, onOpenHub: () => { void hub.open(findEntry('atk-hub')).catch(() => showMainWindow()) }, onQuit: () => { quitting = true; app.quit() }, adapter: trayAdapter, onError: log })`；`const trayReady = trayCtl.create()`。
-- 创建窗口：`createWindow({ show: !isHiddenLaunch })`（`createWindow` 已有 `ready-to-show` 时 `show`）。
-- `showMainWindow()`：窗口不存在则 `createWindow({show:true})`；否则 `if (win.isMinimized()) win.restore(); win.show(); win.focus()`。
-- 窗口事件（闭包读取 `settingsStore.get()`）：
-  - `window.on('close', e => { if (!quitting && trayReady && settingsStore.get().closeToTray) { e.preventDefault(); window.hide() } })`
-  - `window.on('minimize', e => { if (trayReady && settingsStore.get().minimizeToTray) { e.preventDefault(); window.hide() } })`（若实机 `preventDefault` 对 minimize 无效，退化为 `window.hide()`；波次二在 Win11 实测确认）
-  - `window.on('closed')` 时置空引用。
-- `app.on('before-quit', () => { quitting = true; controller?.stop(); trayCtl?.destroy(); runtime.hid.stop(); runtime.profiles.stop() })`；
-- `window-all-closed`：若 `quitting` 或 `!trayReady` → `app.quit()`（服务停止移入 before-quit）；否则保持托盘后台运行（隐藏窗口不会触发 window-all-closed，此分支主要覆盖 closeToTray=false 的关闭）。
-- **自启动同步**：启动完成时若 `settings.autoStart` 为 true → `autoStart.apply(true)`（幂等；失败仅记录/可在设置页重试；**不要**在 false 时调用 set 去写注册表）。提供 `applyAutoStart(enabled) → { ok, error? }` 给 ipc 注入；仅切换开关时调用。
-- **自动切换**：
-  - `const buildAutomationIndex = async (): Promise<AutomationProfiles> => { const snap = await runtime.profiles.snapshot(); return Object.fromEntries(snap.devices.map(d => [d.deviceKey, { defaultProfileId: d.profiles.find(p => p.isDefault)?.id ?? d.activeProfileId, profileIds: d.profiles.map(p => p.id) }])) }`
-  - `const settings = settingsStore.get()`；`engine = new ProfileAutomationEngine({ config: settings.automation, profiles: await buildAutomationIndex() })`；`controller = new AutomationController({ engine, detectForeground: () => foregroundDetector.detect(), intervalMs: settings.foregroundPollMs, own: { execPath: process.execPath }, applyProfile: applyAutomationProfile, onError: log })`
-  - `applyAutomationProfile(sw)`：每设备冷却（`Map<deviceKey, number>`，失败后 10s 内不再实际写入，直接返回 `false` 让引擎回退并在冷却后重试）；否则调用 `runtime.profiles.activateForAutomation(sw.deviceKey, sw.profileId)`，失败记冷却时间戳并返回 false；成功返回 true。
-  - 启停条件：`runningCondition = settings.automation.enabled && Object.keys(settings.automation.devices).length > 0`；不满足时 `controller.stop()`，满足时 `controller.start()`（`intervalMs` 用 `settings.foregroundPollMs`；间隔变更时 stop → 重建/更新 → start）。
-  - 订阅 `settingsStore.subscribe((next) => { broadcastSettings(next); trayCtl.updateLanguage(next.language); /* 更新 automation/interval/启停 */ })`。
-  - 订阅档案变化（`broadcastProfileChanged` 的注入回调处或 `ProfileService` emit）：重建 `buildAutomationIndex()` → `engine.configure(settings.automation, index)` → 若 running，`void controller.pollOnce()` 以应用桌面默认/变更。
-  - 手动切换：在 `profile:activate` handler 成功后调用注入的 `notifyAutomationManual(deviceKey, profileId)`（→ `controller?.notifyManualSwitch`，仅 running/enabled 时调用即可）。**手动切换由 `ProfileService.activate` 执行写入；不要再次应用 `manualSwitch` 返回的 action，否则重复写。**
-  - 退出：`controller.stop()`（before-quit）。
-  - 检测失败/超时：控制器保持现状并返回 null，仅日志。
-- **CLI 模式**：保持不等锁、不建托盘、不启动自动切换；现有各 smoke 不受影响（`--profile-smoke` 等继续直接 createRuntime）。
-
-### 9.5 `electron/main/profile/service.ts`（自动切换写入路径）
-
-- 新增 `activateForAutomation(deviceKey, profileId): Promise<boolean>`（或 `activate(deviceKey, profileId, { backup?: boolean })`）：
-  - 校验设备/配置存在；`store.setActive`（值标 pending）；**不生成“更改时备份”**（避免每次切窗刷掉保留份数）；
-  - 设备未连接：仅本地切换，返回 `true`（值保持 pending，重连 `syncOnReconnect` 自动写入；不要因未连接让控制器反复失败）；
-  - 已连接：执行 `syncActive`（复用 `writeReportRate` → 回读/失败恢复）；写入成功返回 true；失败返回 false（引擎回退，冷却后重试）；
-  - 现有 `activate()`（手动）保持行为（含备份、返回 ProfileActionResult）不变。
-- 注意：RS7 写入后会短暂重枚举，`KeyboardControlService` 已有回读重试；自动切换连续快速切窗时靠控制器幂等 + 冷却避免写入风暴。
-
-### 9.6 `src/renderer/src/pages/settings.tsx`
-
-- 从 `window.deviceAPI.getSettings()` 读取；`onSettingsChanged` 刷新。
-- “外观”：主题保持 localStorage 现状；语言可保留“简体中文”标签（i18n 后续；改了语言仅托盘/设置值生效，界面文案暂不切换——或暂不提供语言选择）。
-- “启动与行为”真实开关（`ParameterRow` + `Switch`）：
-  - `开机启动` → `updateSettings({ autoStart })`；失败/重试：短句提示（如“设置未保存，请重试”或 `issues[0].message`），开关回到实际值（不假装成功）。
-  - `最小化到托盘` → `minimizeToTray`
-  - `关闭窗口最小化到托盘` → `closeToTray`
-- “前台自动切换”区（简洁）：
-  - `自动切换` Switch → `{ automation: { ...automation, enabled } }`
-  - `退出应用时` Segmented：恢复桌面默认 / 保持当前配置 / 恢复进入前配置 → `exitBehavior`
-  - `检测间隔` Segmented（0.5 秒 / 1 秒 / 2 秒 / 5 秒）→ `foregroundPollMs`（500/1000/2000/5000）
-- 不写长说明；失败用一行 danger 短句；每个开关提交中禁用防连点。
-
-### 9.7 `src/renderer/src/pages/profiles.tsx`（配置中心自动切换区）
-
-- 从 `getSettings()` 读取 `automation`；保存统一走 `updateSettings({ automation: nextFullConfig })`（**完整对象**：`{ enabled, exitBehavior, devices }`）；失败显示 `issues[0].message` 一行（如“进程名不能为空”）。
-- 顶部或每设备区块放：
-  - 每设备 `桌面默认`：`Select` 选项 = “档案默认”（不写 `desktopProfileId`）+ 该设备档案名；变更即保存并创建/更新 `devices[deviceKey]` 条目。
-  - `关联应用` 列表：每行 `label || processName`（次要信息 `profileName`）+ 删除按钮（`IconButton` 垃圾桶）；空则“暂无关联”。
-  - `添加应用` 按钮 → Dialog：`应用名称`（可选）、`进程名`（必填，如 msedge）、`可执行文件路径`（可选，如 C:\\...\\msedge.exe）、`使用配置`（Select 档案）；按钮“取当前应用” → `captureForegroundApp()` 预填 processName / executablePath / label（取 windowTitle 截断 24 或 processName）；返回 null 时短提示“当前没有可关联的应用”。
-  - 添加：`id: 'link-' + Date.now().toString(36)`；若 `processName` 为空用 exe basename 去掉 .exe 自动填充（或提示必填）；写入 `devices[deviceKey].appLinks`。
-- 总开关/退出策略可放配置中心顶部“自动切换”小卡片（与设置页同步同一份 automation）：Switch + Segmented（3 项）。两处都可改，改后读回刷新避免状态漂移。
-- 设备详情回报率卡片可选显示状态标签：`自动 / 手动 / 桌面`（来自 `automation:state`；若不接状态事件可先不做）。
-
-### 9.8 其他文件
-
-- `package.json`：可加 `"icons:generate": "node scripts/generate-icons.mjs"`；可加 `automation:smoke`（波次二按需）。
-- `.gitignore`：处理 `build/icon.ico`（force-add 或改规则）；预留 `release/`；`build/` 其余产物不入库。
-- `electron-builder.yml`（后续打包阶段）：`buildResources: build`、`win.icon: build/icon.ico`、`extraResources: resources/tray-icon.png → tray-icon.png`、`files` 含 `resources/**`。
-- 文档：`docs/STATUS.md` / `README.md` / `docs/C1-PROFILES.md` 增加 P1/C2 结果（简洁开关、菜单、自启、自动切换、限制）；`docs/COMPATIBILITY.md` 可补“自动切换仅对已验证能力（RS7 回报率）生效”。
-
-### 9.9 波次二验证清单（真机）
-
-1. 单测/门禁：`pnpm typecheck`、`pnpm lint`、`pnpm test`（新增设置/托盘/自动切换测试）、`pnpm build`、`pnpm smoke`、`pnpm ui:routes-smoke`（9 页 + 0 控制台错误）、`pnpm keyboard:ui-smoke`。
-2. 设置持久化：切换开关/语言/间隔/退出策略 → 重启后保持；`app-settings.json` 内容核对；损坏文件回退。
-3. 设置页真实开关：开机启动 → `reg query HKCU\\...\\Run` 出现 KM Hub 项（开发：`electron.exe <appPath> --hidden`）；关闭 → 项消失；测试后清理；`getLoginItemSettings().openAtLogin` 与 UI 一致；失败场景（如模拟 adapter 抛错）不显示成功。
-4. 托盘/关闭：启动后托盘出现；点 X → 窗口隐藏、进程与设备监测/自动切换继续；左键/菜单“显示 KM Hub”恢复；菜单“退出”进程退出；`closeToTray=false` 时点 X 退出；`minimizeToTray` 实测（Win11）——若 minimize 事件不可 preventDefault，改为隐藏并记录；Win11 托盘可能在溢出区（系统设置决定，提示用户可拖出）。
-5. 单实例：启动第二个实例 → 不产生新进程/窗口，只唤起已有窗口。
-6. `--hidden`：`electron . --hidden` 启动不显示主窗口、托盘存在、后台服务运行；点击托盘恢复。
-7. 自动切换真机（RS7 已连接）：配置中心添加 Edge/游戏关联 + 指定配置；切到关联应用 → 活动配置变为对应档案并写入回报率（日志/回读核对）；切到另一个未关联应用/桌面 → 按退出策略；手动应用配置 → 当前前台不变时保持，切窗后恢复自动；**Alt-Tab 到 KM Hub → 不切换、无 SET 写入**；关闭自动切换 → 停止 PowerShell 轮询、无切换；重启后关联/桌面默认/策略保持。
-8. 写入稳定性：记录 RS7 回报率写入次数/重枚举；切换失败冷却 10s；自动切换不生成备份（检查 `profile-backups` 数量）；自动切换与手动切换、C1 自动保存互不冲突。
-9. 回归：`hid:discover` 只读 6 设备/23 接口；`identity:map` 全只读状态；`profile:smoke` 仍通过（注意它写回报率 2000→1000）；平台无关的既有测试全过。
-
-## 10. 风险与限制
-
-1. **检测开销**：每次 PowerShell 约 0.25s；1000ms 轮询约 25% 墙钟在等进程启动（CPU 低）。若实机发现抖动/功耗，可改常驻 PowerShell 循环（每 700ms 一行 JSON，实测 ~15–25ms/tick）或原生模块，接口 `detectForeground` 不变。
-2. **分类边界**：UWP/商店应用可能以 `ApplicationFrameHost` 出现（exe 路径不可用 → 仅进程名匹配）；提权进程 `Path` 可能为空；`explorer` 文件资源管理器窗口算 `app`（打开资源管理器可能触发退出策略，这是按规则的行为）；`LockApp`/`TextInputHost` 归桌面。桌面/开始菜单/资源管理器分类本轮仅单测覆盖，波次二真机切窗验收。
-3. **写入副作用**：自动切换写入 RS7 回报率会触发重枚举（10–20s 不稳）；需要冷却与幂等，避免快速切窗导致写入风暴；`desktop` 与当前配置相同不写；未连接只切本地、不失败；仅 RS7 回报率进入档案（未验证能力不写）。
-4. **手动/自动边界**：手动切换只在当前前台不变期间保持；前台一变（含切到未关联应用）即恢复自动。UI 用短标签体现“当前/自动/手动”（可选）；不向用户解释实现。
-5. **托盘**：Win11 托盘图标可能默认在溢出区；托盘创建失败必须降级禁用 close-to-tray；图标为程序化自绘（无厂商素材），外观未由人眼评审（已用像素预览/加载校验，仍建议 lead 目视确认）。
-6. **自启动**：真实注册表写入/删除/开机行为未实测；开发模式注册 `electron.exe <appPath> --hidden` 仅用于验证，最终以安装包为准；项目目录移动会使旧注册表项失效（需重新开关）；卸载清理在打包阶段验证。
-7. **build/ 忽略**：`build/icon.ico` 被 `.gitignore` 忽略（见 `7.2），提交前需处理；`release/` 后续也需忽略。
-8. **i18n**：`language` 已持久化、托盘菜单已四语言，但界面文案 i18n 未实现（当前界面固定简体中文）；设置页语言暂显示“简体中文”，勿做成可选择却无效的假开关。
-9. **未做**：按窗口标题匹配关联（引擎仅 exe 路径/进程名）；后台进程枚举（按需求不做）；UWP/提权进程路径；多开同一 exe 区分；自动切换状态广播/设备详情来源标签（可选）。
-10. **仓库状态**：本轮未提交；全仓 typecheck/lint/test 被他人未完成的共享文件改动（index.ts 语法错误等）阻断，集成前需先收口。
+- lead 复核后提交（注意：`docs/PLATFORM-AUTOMATION.md` 等与 i18n 改动可能同工作区；本轮未新增需 force-add 的图标文件——`resources/tray-icon.png` 与 `packaging/icon.ico` 已由前序提交纳入，本轮未改）。
+- 待 i18n 收口后复跑全仓 `pnpm typecheck && pnpm lint && pnpm test`；当前 6 lint / 若干 typecheck / 5 测试失败来自 i18n 进行中文件（非本模块）。
+- 人工验收项：托盘图标/菜单目视（点击显示/退出）、系统对话框默认文档目录、Win+D/开始菜单/锁屏前台分类、安装包下的自启动注册表与卸载清理。
+- 可选后续：常驻前台 watcher（降开销）、设备详情来源标签（自动/手动/桌面）、按窗口标题匹配/多开进程区分、自动切换失败状态的可视化（设备/配置中心短标签）、托盘「打开原厂 Hub」菜单项按需接线。

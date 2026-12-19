@@ -301,6 +301,55 @@ export class ProfileService {
     })
   }
 
+  /**
+   * 自动切换专用激活（C2 接线）：
+   * - 不生成“更改时备份”（避免每次切窗刷掉保留份数）；
+   * - 设备未连接：本地切换（值标 pending），返回 true；
+   * - 已连接：写入并回读；成功返回 true；失败/回读不一致返回 false，并把活动配置回退到切换前（不触发写入），供控制器冷却后重试；
+   * - 设备/配置不存在或异常返回 false（不抛出）。
+   */
+  async activateForAutomation(deviceKey: string, profileId: string): Promise<boolean> {
+    const def = findProfileDevice(deviceKey)
+    if (!def) return false
+    try {
+      this.store.ensureDefault(def.deviceKey, def.modelId)
+      const previousId = this.store.activeProfileFor(def.deviceKey)?.id ?? null
+      if (previousId === profileId) {
+        // 已是活动配置：仅在仍有待同步值且设备在线时尝试写入（重连/上次失败后的重试）
+        const connectedKey = (await this.connectedModelKeys()).get(def.modelId) ?? null
+        if (!connectedKey) return true
+        const active = this.store.activeProfileFor(def.deviceKey)
+        if (!active || !Object.values(active.values).some(isUnsynced)) return true
+        const synced = await this.syncActive(def, connectedKey)
+        this.emit(def.deviceKey)
+        return !synced.attempted || synced.result?.status === 'verified'
+      }
+      this.store.setActive(def.deviceKey, profileId)
+      const connectedKey = (await this.connectedModelKeys()).get(def.modelId) ?? null
+      if (!connectedKey) {
+        this.emit(def.deviceKey)
+        return true
+      }
+      const synced = await this.syncActive(def, connectedKey)
+      if (!synced.attempted || synced.result?.status === 'verified') {
+        this.emit(def.deviceKey)
+        return true
+      }
+      // 写入失败/回读不一致：活动配置回退到切换前（不写入），保留失败记录供重试
+      if (previousId && previousId !== profileId) {
+        try {
+          this.store.setActive(def.deviceKey, previousId)
+        } catch {
+          // 回退失败时保持当前状态，返回 false 让控制器重试
+        }
+      }
+      this.emit(def.deviceKey)
+      return false
+    } catch {
+      this.emit(deviceKey)
+      return false
+    }
+  }
   create(deviceKey: string, name: string): Promise<ProfileActionResult> {
     return this.guard(deviceKey, async () => {
       const def = findProfileDevice(deviceKey)

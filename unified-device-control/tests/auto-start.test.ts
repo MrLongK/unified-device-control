@@ -22,6 +22,7 @@ class FakeLoginApi implements LoginItemApi {
   ignoreSet = false
   throwOnGet: Error | null = null
   setCalls: LoginItemSettingsInput[] = []
+  getCalls: Array<{ path?: string; args?: string[] } | undefined> = []
 
   setLoginItemSettings(settings: LoginItemSettingsInput): void {
     this.setCalls.push(settings)
@@ -30,7 +31,8 @@ class FakeLoginApi implements LoginItemApi {
     if (!this.ignoreSet) this.state = settings.openAtLogin
   }
 
-  getLoginItemSettings(): { openAtLogin: boolean } {
+  getLoginItemSettings(options?: { path?: string; args?: string[] }): { openAtLogin: boolean } {
+    this.getCalls.push(options)
     if (this.throwOnGet) throw this.throwOnGet
     return { openAtLogin: this.state }
   }
@@ -65,11 +67,31 @@ describe('开机自启动封装（auto-start）', () => {
     const api = new FakeLoginApi()
     const controller = new AutoStartController(api, winContext)
     expect(controller.read()).toEqual({ openAtLogin: false })
+    expect(api.getCalls.at(-1)).toEqual({ path: winContext.execPath })
     const applied = controller.apply(true)
     expect(applied).toEqual({ ok: true, openAtLogin: true })
     expect(api.setCalls).toHaveLength(1)
     expect(api.lastSettings).toMatchObject({ openAtLogin: true, path: winContext.execPath })
     expect(controller.read()).toEqual({ openAtLogin: true })
+    // Windows 回读必须带与写入一致的 path/args（开发模式含应用目录与 --hidden）
+    const devApi = new FakeLoginApi()
+    const devController = new AutoStartController(devApi, {
+      ...winContext,
+      isPackaged: false,
+      execPath: 'C:\\Dev\\electron.exe',
+      appPath: 'E:\\Data\\DSH-Work\\Workspace-KM Hub\\unified-device-control',
+      extraArgs: ['--hidden'],
+    })
+    expect(devController.apply(true).ok).toBe(true)
+    expect(devApi.getCalls.at(-1)).toEqual({
+      path: 'C:\\Dev\\electron.exe',
+      args: ['E:\\Data\\DSH-Work\\Workspace-KM Hub\\unified-device-control', '--hidden'],
+    })
+    expect(devApi.setCalls[0]).toEqual({
+      openAtLogin: true,
+      path: 'C:\\Dev\\electron.exe',
+      args: ['E:\\Data\\DSH-Work\\Workspace-KM Hub\\unified-device-control', '--hidden'],
+    })
     const disabled = controller.apply(false)
     expect(disabled).toEqual({ ok: true, openAtLogin: false })
     expect(controller.sync(true).ok).toBe(true)
@@ -113,7 +135,8 @@ describe('开机自启动封装（auto-start）', () => {
     expect(macResult.ok).toBe(false)
     expect(macResult.error).toBe('开发模式不写入登录项')
     expect(api.setCalls).toHaveLength(0)
-    // 关闭自启动（不写登录项）在 macOS 开发模式允许，用于确保移除
+    // 关闭自启动（不写登录项）在 macOS 开发模式允许，用于确保移除；回读不传 Windows 的 path/args
     expect(macDev.apply(false).ok).toBe(true)
+    expect(api.getCalls.at(-1)).toEqual({})
   })
 })

@@ -17,11 +17,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from '../ui/switch'
 import { Segmented, SegmentedItem, Tabs } from '../ui/tabs'
 import { ParameterRow } from './parameter-row'
+import { useI18n, translateMessage, type MessageKey } from '../../i18n'
+import { profileDisplayName } from '../../lib/profile-labels'
 
-const EXIT_OPTIONS: Array<{ id: AutomationConfig['exitBehavior']; label: string; hint: string }> = [
-  { id: 'desktop', label: '回到桌面默认', hint: '离开应用时切回桌面默认配置' },
-  { id: 'keep', label: '保持当前', hint: '离开应用时保持当前配置' },
-  { id: 'restore', label: '恢复进入前', hint: '离开应用时恢复进入该应用前的配置' },
+const EXIT_OPTIONS: Array<{ id: AutomationConfig['exitBehavior']; labelKey: MessageKey; hintKey: MessageKey }> = [
+  { id: 'desktop', labelKey: 'automation.leave.desktop', hintKey: 'automation.leave.desktopHint' },
+  { id: 'keep', labelKey: 'automation.leave.keep', hintKey: 'automation.leave.keepHint' },
+  { id: 'restore', labelKey: 'automation.leave.restore', hintKey: 'automation.leave.restoreHint' },
 ]
 
 type SavePatch = (patch: Partial<AppSettings>) => Promise<SettingsUpdateResult | null>
@@ -50,6 +52,7 @@ export function AutomationGlobalCard({
   issue: string | null
   onSave: SavePatch
 }): React.JSX.Element {
+  const { t } = useI18n()
   const automation = settings.automation
   const change = (patch: Partial<AutomationConfig>): void => {
     void onSave({ automation: { ...automation, ...patch } })
@@ -58,13 +61,13 @@ export function AutomationGlobalCard({
     <div className="rounded-card border border-line bg-surface px-5 py-4 shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-title font-semibold text-ink">自动切换</h2>
-          <Badge tone={automation.enabled ? 'success' : 'neutral'}>{automation.enabled ? '开启' : '关闭'}</Badge>
+          <h2 className="text-title font-semibold text-ink">{t('automation.title')}</h2>
+          <Badge tone={automation.enabled ? 'success' : 'neutral'}>{automation.enabled ? t('automation.on') : t('automation.off')}</Badge>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-caption text-ink-2">自动切换</span>
+          <span className="text-caption text-ink-2">{t('automation.title')}</span>
           <Switch
-            aria-label="自动切换"
+            aria-label={t('automation.title')}
             checked={automation.enabled}
             disabled={saving}
             onCheckedChange={(checked) => change({ enabled: checked })}
@@ -72,21 +75,21 @@ export function AutomationGlobalCard({
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-3">
-        <span className="text-caption text-ink-2">离开应用时</span>
+        <span className="text-caption text-ink-2">{t('automation.leaveAction')}</span>
         <Tabs
           value={automation.exitBehavior}
           onValueChange={(value) => change({ exitBehavior: value as AutomationConfig['exitBehavior'] })}
         >
           <Segmented>
             {EXIT_OPTIONS.map((option) => (
-              <SegmentedItem key={option.id} value={option.id} title={option.hint}>
-                {option.label}
+              <SegmentedItem key={option.id} value={option.id} title={t(option.hintKey)}>
+                {t(option.labelKey)}
               </SegmentedItem>
             ))}
           </Segmented>
         </Tabs>
       </div>
-      {issue && <p className="mt-3 rounded-[10px] bg-danger-soft px-3 py-2 text-caption text-danger">{issue}</p>}
+      {issue && <p className="mt-3 rounded-[10px] bg-danger-soft px-3 py-2 text-caption text-danger">{translateMessage(t, issue)}</p>}
     </div>
   )
 }
@@ -110,6 +113,7 @@ export function AutomationDeviceCard({
   saving: boolean
   onSave: SavePatch
 }): React.JSX.Element {
+  const { t } = useI18n()
   const automation = settings.automation
   const deviceCfg: AutomationDeviceConfig = automation.devices[device.deviceKey] ?? { appLinks: [] }
   const links = deviceCfg.appLinks ?? []
@@ -120,7 +124,7 @@ export function AutomationDeviceCard({
     executablePath: '',
     profileId: device.profiles[0]?.id ?? '',
   })
-  const [pickNote, setPickNote] = useState<string | null>(null)
+  const [pickNote, setPickNote] = useState<{ key?: MessageKey; text?: string } | null>(null)
 
   const persist = (nextLinks: AutomationAppLink[], nextCfg?: Partial<AutomationDeviceConfig>): void => {
     const nextDeviceCfg: AutomationDeviceConfig = {
@@ -167,7 +171,7 @@ export function AutomationDeviceCard({
     try {
       const picked = await window.deviceAPI.pickExecutable()
       if (!picked) {
-        setPickNote('已取消')
+        setPickNote({ key: 'automation.cancelled' })
         return
       }
       setDraft((current) => ({
@@ -178,7 +182,7 @@ export function AutomationDeviceCard({
       }))
       setPickNote(null)
     } catch {
-      setPickNote('无法读取所选程序')
+      setPickNote({ key: 'automation.readFailed' })
     }
   }
 
@@ -202,8 +206,15 @@ export function AutomationDeviceCard({
     persist(links.filter((link) => link.id !== id))
   }
 
-  const profileName = (id: string): string =>
-    device.profiles.find((profile) => profile.id === id)?.name ?? '已删除的配置'
+  const profileName = (id: string): string => {
+    const found = device.profiles.find((profile) => profile.id === id)
+    return found ? profileDisplayName(t, found.name) : t('automation.deletedProfile')
+  }
+  const pickNoteText = pickNote
+    ? pickNote.key
+      ? t(pickNote.key)
+      : translateMessage(t, pickNote.text ?? '')
+    : null
 
   const selectedDesktop = deviceCfg.desktopProfileId ?? '__default__'
   const desktopValue = device.profiles.some((profile) => profile.id === selectedDesktop) ? selectedDesktop : '__default__'
@@ -211,21 +222,21 @@ export function AutomationDeviceCard({
   return (
     <div className="rounded-card border border-line bg-surface px-5 py-4 shadow-card">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-caption font-medium text-ink-2">自动切换</p>
-        <Badge tone={automation.enabled ? 'success' : 'neutral'}>{automation.enabled ? '开启' : '关闭'}</Badge>
+        <p className="text-caption font-medium text-ink-2">{t('automation.title')}</p>
+        <Badge tone={automation.enabled ? 'success' : 'neutral'}>{automation.enabled ? t('automation.on') : t('automation.off')}</Badge>
       </div>
       <ParameterRow
-        label="桌面默认配置"
+        label={t('automation.desktopDefault')}
         control={
           <Select value={desktopValue} onValueChange={changeDesktop} disabled={saving}>
-            <SelectTrigger className="w-[200px]" aria-label="桌面默认配置">
+            <SelectTrigger className="w-[200px]" aria-label={t('automation.desktopDefault')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__default__">档案默认</SelectItem>
+              <SelectItem value="__default__">{t('automation.profileDefault')}</SelectItem>
               {device.profiles.map((profile) => (
                 <SelectItem key={profile.id} value={profile.id}>
-                  {profile.name}
+                  {profileDisplayName(t, profile.name)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -235,14 +246,14 @@ export function AutomationDeviceCard({
 
       <div className="mt-3 border-t border-line/70 pt-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="text-caption text-ink-2">关联应用</p>
+          <p className="text-caption text-ink-2">{t('automation.linkedApps')}</p>
           <Button type="button" size="sm" variant="secondary" disabled={saving || links.length >= 64} onClick={openAdd}>
             <FolderOpen className="size-3.5" aria-hidden />
-            添加应用
+            {t('automation.addApp')}
           </Button>
         </div>
         {links.length === 0 ? (
-          <p className="text-caption text-ink-3">暂无关联</p>
+          <p className="text-caption text-ink-3">{t('automation.noApps')}</p>
         ) : (
           <ul className="divide-y divide-line/60">
             {links.map((link, index) => (
@@ -262,13 +273,13 @@ export function AutomationDeviceCard({
                   }}
                   disabled={saving}
                 >
-                  <SelectTrigger className="h-[28px] w-[150px] text-[11px]" aria-label="使用配置">
+                  <SelectTrigger className="h-[28px] w-[150px] text-[11px]" aria-label={t('automation.useProfile')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {device.profiles.map((profile) => (
                       <SelectItem key={profile.id} value={profile.id}>
-                        {profile.name}
+                        {profileDisplayName(t, profile.name)}
                       </SelectItem>
                     ))}
                     {!device.profiles.some((profile) => profile.id === link.profileId) && (
@@ -277,8 +288,8 @@ export function AutomationDeviceCard({
                   </SelectContent>
                 </Select>
                 <IconButton
-                  aria-label="删除关联"
-                  title="删除关联"
+                  aria-label={t('automation.removeLink')}
+                  title={t('automation.removeLink')}
                   tone="danger"
                   disabled={saving}
                   onClick={() => removeLink(link.id ?? '')}
@@ -293,56 +304,56 @@ export function AutomationDeviceCard({
 
       <Dialog open={dialogOpen} onOpenChange={(open) => setDialogOpen(open)}>
         <DialogContent>
-          <DialogTitle>添加应用</DialogTitle>
-          <DialogDescription>选择应用并指定要切换到的配置</DialogDescription>
+          <DialogTitle>{t('automation.addAppTitle')}</DialogTitle>
+          <DialogDescription>{t('automation.addAppDesc')}</DialogDescription>
           <div className="mt-4 space-y-3">
             <div className="flex items-center gap-2">
               <Button type="button" size="sm" variant="secondary" onClick={() => { void pick() }}>
                 <FolderOpen className="size-3.5" aria-hidden />
-                选择程序
+                {t('automation.pickProgram')}
               </Button>
-              {pickNote && <span className="text-[11px] text-ink-3">{pickNote}</span>}
+              {pickNoteText && <span className="text-[11px] text-ink-3">{pickNoteText}</span>}
             </div>
             <div>
-              <p className="mb-1 text-[11px] text-ink-3">应用名称</p>
+              <p className="mb-1 text-[11px] text-ink-3">{t('automation.appName')}</p>
               <Input
-                placeholder="例如 记事本"
+                placeholder={t('automation.appNamePlaceholder')}
                 maxLength={48}
                 value={draft.label}
                 onChange={(event) => setDraft((current) => ({ ...current, label: event.target.value }))}
               />
             </div>
             <div>
-              <p className="mb-1 text-[11px] text-ink-3">进程名</p>
+              <p className="mb-1 text-[11px] text-ink-3">{t('automation.processName')}</p>
               <Input
-                placeholder="例如 notepad"
+                placeholder={t('automation.processNamePlaceholder')}
                 maxLength={128}
                 value={draft.processName}
                 onChange={(event) => setDraft((current) => ({ ...current, processName: event.target.value }))}
               />
             </div>
             <div>
-              <p className="mb-1 text-[11px] text-ink-3">可执行文件路径</p>
+              <p className="mb-1 text-[11px] text-ink-3">{t('automation.execPath')}</p>
               <Input
-                placeholder="例如 C:\\Windows\\System32\\notepad.exe"
+                placeholder={t('automation.execPathPlaceholder')}
                 maxLength={1024}
                 value={draft.executablePath}
                 onChange={(event) => setDraft((current) => ({ ...current, executablePath: event.target.value }))}
               />
             </div>
             <div>
-              <p className="mb-1 text-[11px] text-ink-3">使用配置</p>
+              <p className="mb-1 text-[11px] text-ink-3">{t('automation.useProfile')}</p>
               <Select
                 value={draft.profileId}
                 onValueChange={(value) => setDraft((current) => ({ ...current, profileId: value }))}
               >
-                <SelectTrigger aria-label="使用配置">
+                <SelectTrigger aria-label={t('automation.useProfile')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {device.profiles.map((profile) => (
                     <SelectItem key={profile.id} value={profile.id}>
-                      {profile.name}
+                      {profileDisplayName(t, profile.name)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -351,10 +362,10 @@ export function AutomationDeviceCard({
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setDialogOpen(false)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button type="button" size="sm" variant="primary" disabled={!canAdd || saving} onClick={addLink}>
-              添加
+              {t('common.add')}
             </Button>
           </div>
         </DialogContent>

@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, Menu, Tray, nativeImage, type NativeImage, type MenuItemConstructorOptions } from 'electron'
-import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged, broadcastCatalogChanged, broadcastSettingsChanged } from './ipc'
+import { app, BrowserWindow, Menu, Tray, dialog, nativeImage, shell, type NativeImage, type MenuItemConstructorOptions } from 'electron'
+import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged, broadcastCatalogChanged, broadcastSettingsChanged, broadcastResourcesChanged } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 import { CapabilityService } from './capability/service'
 import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
@@ -42,6 +42,11 @@ import { AutoStartController } from './platform/auto-start'
 import { createForegroundDetector } from './platform/foreground'
 import { createElectronTrayAdapter, TrayController } from './platform/tray'
 import { AutomationRuntime } from './automation/runtime'
+import { ResourceCache } from './resources/cache'
+import { ResourceClient, createHttpFetch } from './resources/client'
+import { ResourceHubService } from './resources/hub'
+import { Updater, createUpdaterFetch } from './updates/updater'
+import { AdapterAuthorizationStore } from './adapter-registry/authorization'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -59,6 +64,9 @@ const isUiRoutesSmokeMode = process.argv.includes('--ui-routes-smoke')
 const isProfileSmokeMode = process.argv.includes('--profile-smoke')
 const isCatalogUiSmokeMode = process.argv.includes('--catalog-ui-smoke')
 const isCatalogPersistCheckMode = process.argv.includes('--catalog-persist-check')
+const isResourcesUiSmokeMode = process.argv.includes('--resources-ui-smoke')
+const isResourcesSmokeVerifyMode = process.argv.includes('--resources-smoke-verify')
+const isResourcesCheckMode = process.argv.includes('--resources-check')
 const dataDirArg = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
@@ -80,6 +88,9 @@ const isCliMode =
   isProfileSmokeMode ||
   isCatalogUiSmokeMode ||
   isCatalogPersistCheckMode ||
+  isResourcesUiSmokeMode ||
+  isResourcesSmokeVerifyMode ||
+  isResourcesCheckMode ||
   isHubProbeMode ||
   isHubOpenSmokeMode
 
@@ -99,6 +110,23 @@ let activeWindow: BrowserWindow | null = null
 let activeSettings: AppSettingsStore | null = null
 let trayController: TrayController | null = null
 let automationRuntime: AutomationRuntime | null = null
+let resourceFirstCheckTimer: ReturnType<typeof setTimeout> | null = null
+let resourcePeriodicTimer: ReturnType<typeof setInterval> | null = null
+
+/** 资源/更新检查节奏：启动后延迟 8s 首次检查（不阻塞启动），之后每 6h 一次；均 unref，不阻止退出。 */
+const RESOURCE_CHECK_FIRST_DELAY_MS = 8000
+const RESOURCE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+function stopResourceTimers(): void {
+  if (resourceFirstCheckTimer !== null) {
+    clearTimeout(resourceFirstCheckTimer)
+    resourceFirstCheckTimer = null
+  }
+  if (resourcePeriodicTimer !== null) {
+    clearInterval(resourcePeriodicTimer)
+    resourcePeriodicTimer = null
+  }
+}
 let isQuitting = false
 let gotSingleInstanceLock = true
 
@@ -139,7 +167,25 @@ const CAPTURE_SIZES = [
 const CAPTURE_THEMES = ['light', 'dark'] as const
 
 /** 组装运行时：S3 Mock 能力服务 + S4 真实 HID 只读监视（含设备锁登记）。 */
-function createRuntime(): {
+interface CreateRuntimeOptions {
+  /** 适配器导入的文件选择：默认系统对话框；UI smoke 可注入固定示例文件。 */
+  adapterFilePicker?: () => Promise<string | null>
+}
+
+/** 默认适配器文件选择：系统对话框，默认 documents，仅 json 文件（大小上限由 ResourceHubService 校验）。 */
+async function pickAdapterManifestFile(): Promise<string | null> {
+  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null
+  const options = {
+    title: '选择适配器文件',
+    defaultPath: app.getPath('documents'),
+    filters: [{ name: '适配器 manifest', extensions: ['json'] }],
+    properties: ['openFile' as const],
+  }
+  const chosen = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+  return chosen.canceled || chosen.filePaths.length === 0 ? null : (chosen.filePaths[0] ?? null)
+}
+
+function createRuntime(options: CreateRuntimeOptions = {}): {
   service: CapabilityService
   hid: HidWatcher
   locks: InterfaceLockManager
@@ -150,6 +196,7 @@ function createRuntime(): {
   profiles: ProfileService
   catalog: CatalogService
   settings: AppSettingsStore
+  resourceHub: ResourceHubService
 } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
@@ -188,7 +235,31 @@ function createRuntime(): {
     assets: new HubAssetService(),
     presence: new DevicePresenceStore(join(app.getPath('userData'), 'device-presence.json')),
   })
-  return { service, hid, locks, identity, hub, showcase, keyboard, profiles, catalog, settings }
+  // 资源中心 / 更新 / 适配器授权：缓存与授权数据均在 userData 下；检查只读，下载/打开/确认/撤销均须显式 IPC 调用。
+  const resourceCache = new ResourceCache({ baseDir: join(app.getPath('userData'), 'resource-cache') })
+  const resourceClient = new ResourceClient({
+    fetchImpl: createHttpFetch(),
+    cache: resourceCache,
+    stateDir: app.getPath('userData'),
+  })
+  const updater = new Updater({ fetchImpl: createUpdaterFetch(), updatesDir: join(app.getPath('userData'), 'updates') })
+  const adapterAuth = new AdapterAuthorizationStore(app.getPath('userData'))
+  const resourceHub = new ResourceHubService({
+    client: resourceClient,
+    updater,
+    auth: adapterAuth,
+    appVersion: app.getVersion(),
+    openAdapterFile: options.adapterFilePicker ?? pickAdapterManifestFile,
+    openInstallerPath: (installerPath) => shell.openPath(installerPath),
+    readCachedManifest: (id, version) => {
+      const cached = resourceCache.get(id, version)
+      return cached ? cached.bytes.toString('utf8') : null
+    },
+    writeCachedManifest: (id, version, text, contentSha256) =>
+      resourceCache.put(id, version, Buffer.from(text, 'utf8'), contentSha256).ok,
+    emit: broadcastResourcesChanged,
+  })
+  return { service, hid, locks, identity, hub, showcase, keyboard, profiles, catalog, settings, resourceHub }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -1322,6 +1393,248 @@ async function runCaptureMode(): Promise<void> {
   app.quit()
 }
 
+/**
+ * 资源中心/适配器界面 smoke（临时 userData，不触真实设备写入、不触网络）：
+ * 打开设置页 → 注入示例 manifest 文件选择 → 预览 Dialog → 确认启用 → 撤销 → 再次启用；
+ * 通过真实 IPC 与全新授权存储实例核对“未确认不生效 / 确认后生效 / 撤销失效 / 持久化”。
+ */
+async function runResourcesUiSmokeMode(): Promise<void> {
+  const providedDir = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
+  const tempRoot = providedDir ?? join(app.getPath('temp'), `kmhub-resources-smoke-${Date.now()}`)
+  mkdirSync(tempRoot, { recursive: true })
+  app.setPath('userData', tempRoot)
+  // 示例模板（非可安装适配器；id=atk.example-adapter，不匹配任何真实设备）
+  const examplePath = join(__dirname, '../../resources/examples/adapter-manifest.example.json')
+  const runtime = createRuntime({ adapterFilePicker: () => Promise.resolve(examplePath) })
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const consoleErrors: string[] = []
+  window.webContents.on('console-message', (details) => {
+    if (details.level === 'error') consoleErrors.push(details.message + ' @' + String(details.sourceId || '') + ':' + String(details.lineNumber || ''))
+  })
+  const exec = <T,>(script: string): Promise<T> => window.webContents.executeJavaScript(script, true) as Promise<T>
+  const bodyText = (): Promise<string> => exec<string>('document.body.innerText')
+  const buttonLabels = (): Promise<string[]> =>
+    exec<string[]>('Array.from(document.querySelectorAll(\'button\')).map((b) => (b.textContent || \'\').trim())')
+  const clickButton = (label: string): Promise<boolean> =>
+    exec<boolean>(
+      `(() => { const b = Array.from(document.querySelectorAll('button')).find((x) => ((x.textContent || '').trim() === ${JSON.stringify(label)})); if (!b) return false; b.click(); return true; })()`,
+    )
+  const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 6000): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (await predicate()) return true
+      await pause(150)
+    }
+    return false
+  }
+  const listAdapters = (): Promise<{ adapters: Array<{ adapterId: string; status: string; version: string; manifestSha256: string; permissions: string[] }>; updates: unknown[] }> =>
+    exec('window.deviceAPI.resourceHub.listAdapters()')
+  const shotDir = process.argv.find((item) => item.startsWith('--resources-smoke-out='))?.slice('--resources-smoke-out='.length)
+  const shot = async (name: string): Promise<void> => {
+    if (!shotDir) return
+    mkdirSync(shotDir, { recursive: true })
+    const image = await window.webContents.capturePage()
+    writeFileSync(join(shotDir, name), image.toPNG())
+  }
+  const checks: Array<{ id: string; ok: boolean; detail?: string }> = []
+  const check = (id: string, ok: boolean, detail?: string): void => {
+    checks.push({ id, ok, ...(detail !== undefined ? { detail } : {}) })
+  }
+  let exitCode = 0
+  try {
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'settings', theme: 'dark' } })
+    await pause(900)
+
+    // 1) 设置页渲染两张卡片（初始：尚未检查、暂无适配器；不自动下载/打开）
+    const initialOk = await waitFor(async () => {
+      const text = await bodyText()
+      return text.includes('资源与更新') && text.includes('适配器') && text.includes('导入适配器') && text.includes('暂无适配器')
+    })
+    const initialText = await bodyText()
+    check('settings-cards-rendered', initialOk, initialText.replace(/\s+/g, ' ').slice(0, 220))
+    check('resources-card-fields', initialText.includes('当前版本') && initialText.includes('最近检查') && initialText.includes('尚未检查') && initialText.includes('检查更新'))
+    await shot('resources-settings-initial.png')
+    const initialButtons = await buttonLabels()
+    check(
+      'no-auto-download-or-open',
+      !initialButtons.includes('下载更新') && !initialButtons.includes('打开安装包') && !initialButtons.includes('确认打开'),
+      initialButtons.join('|'),
+    )
+
+    // 2) 导入 → 预览 Dialog（未经确认不生效）
+    const clickedImport = await clickButton('导入适配器')
+    const previewOk = await waitFor(async () => {
+      const text = await bodyText()
+      return clickedImport && text.includes('ATK Example Adapter') && text.includes('ATK RS7 RGB') && text.includes('首次导入')
+    })
+    const previewText = await bodyText()
+    check('preview-dialog', previewOk, previewText.replace(/\s+/g, ' ').slice(0, 320))
+    check(
+      'preview-fields',
+      previewText.includes('回报率') && previewText.includes('写入') && previewText.includes('确认并启用') && previewText.includes('内容指纹') && previewText.includes('首次导入'),
+    )
+    await shot('resources-settings-preview.png')
+    const beforeConfirm = await listAdapters()
+    const freshBefore = new AdapterAuthorizationStore(tempRoot)
+    check('unauthorized-not-effective', beforeConfirm.adapters.length === 0 && freshBefore.listRecords().length === 0 && freshBefore.effectiveManifests().length === 0)
+
+    // 3) 确认并启用 → 生效 + 持久化
+    const clickedConfirm = await clickButton('确认并启用')
+    const authorizedOk = await waitFor(async () => {
+      const list = await listAdapters()
+      return clickedConfirm && list.adapters.length === 1 && list.adapters[0]?.status === 'authorized'
+    })
+    await pause(250)
+    const authorizedText = await bodyText()
+    const freshAfter = new AdapterAuthorizationStore(tempRoot)
+    const freshAuthorized = freshAfter.listRecords()
+    check('confirm-authorizes', authorizedOk && authorizedText.includes('已授权') && authorizedText.includes('已启用'), authorizedText.replace(/\s+/g, ' ').slice(0, 220))
+    check(
+      'authorized-effective-persisted',
+      freshAuthorized.length === 1 &&
+        freshAuthorized[0]?.status === 'authorized' &&
+        freshAuthorized[0]?.version === '1.0.0' &&
+        freshAuthorized[0]?.permissions.join(',') === 'display,identity,write' &&
+        freshAfter.effectiveManifests().length === 1,
+      JSON.stringify(freshAuthorized.map((item) => ({ id: item.adapterId, status: item.status, permissions: item.permissions }))),
+    )
+    check('list-shows-source-and-permissions', authorizedText.includes('来源：') && authorizedText.includes('识别') && authorizedText.includes('展示') && authorizedText.includes('撤销'))
+    await shot('resources-settings-authorized.png')
+
+    // 4) 撤销 → 不生效
+    const clickedRevoke = await clickButton('撤销')
+    const revokedOk = await waitFor(async () => {
+      const list = await listAdapters()
+      return clickedRevoke && list.adapters[0]?.status === 'revoked'
+    })
+    await pause(250)
+    const revokedText = await bodyText()
+    const freshRevoked = new AdapterAuthorizationStore(tempRoot)
+    check('revoke-ineffective', revokedOk && revokedText.includes('已撤销') && revokedText.includes('已撤销'), revokedText.replace(/\s+/g, ' ').slice(0, 180))
+    check('revoked-not-effective-persisted', freshRevoked.listRecords()[0]?.status === 'revoked' && freshRevoked.effectiveManifests().length === 0)
+    await shot('resources-settings-revoked.png')
+
+    // 5) 再次导入 → 预览提示“已撤销，确认后重新启用” → 重新确认（留给 verify 进程做重启持久化）
+    const clickedImportAgain = await clickButton('导入适配器')
+    const reimportOk = await waitFor(async () => {
+      const text = await bodyText()
+      return clickedImportAgain && text.includes('已撤销，确认后重新启用')
+    })
+    check('reimport-hint', reimportOk)
+    const clickedConfirmAgain = await clickButton('确认并启用')
+    const reauthorizedOk = await waitFor(async () => {
+      const list = await listAdapters()
+      return clickedConfirmAgain && list.adapters[0]?.status === 'authorized'
+    })
+    await pause(250)
+    const finalText = await bodyText()
+    const freshFinal = new AdapterAuthorizationStore(tempRoot)
+    check('reconfirm-authorizes', reauthorizedOk && finalText.includes('已授权'), finalText.replace(/\s+/g, ' ').slice(0, 180))
+    check('final-persisted', freshFinal.listRecords()[0]?.status === 'authorized' && freshFinal.effectiveManifests().length === 1)
+  } catch (error) {
+    exitCode = 2
+    consoleErrors.push(error instanceof Error ? error.message : String(error))
+  } finally {
+    runtime.hid.stop()
+    if (!window.isDestroyed()) window.destroy()
+  }
+  const ok = checks.every((item) => item.ok) && consoleErrors.length === 0 && checks.length > 0
+  process.stdout.write(`RESOURCES_UI_SMOKE=${JSON.stringify({ ok, dataDir: tempRoot, checks, consoleErrors }, null, 2)}\n`)
+  if (!ok && exitCode === 0) exitCode = 1
+  app.exit(exitCode)
+}
+
+/** 重启持久化复核（配合 --resources-ui-smoke 的 --data-dir）：新进程确认已授权适配器从磁盘加载并渲染。 */
+async function runResourcesSmokeVerifyMode(): Promise<void> {
+  const providedDir = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
+  if (!providedDir) {
+    process.stdout.write('RESOURCES_SMOKE_VERIFY=NO_DATA_DIR\n')
+    app.exit(2)
+    return
+  }
+  mkdirSync(providedDir, { recursive: true })
+  app.setPath('userData', providedDir)
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  let exitCode = 0
+  try {
+    const fresh = new AdapterAuthorizationStore(providedDir)
+    const records = fresh.listRecords()
+    const effective = fresh.effectiveManifests()
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'settings', theme: 'dark' } })
+    const deadline = Date.now() + 6000
+    let text = ''
+    while (Date.now() < deadline) {
+      await pause(200)
+      text = String(await window.webContents.executeJavaScript('document.body.innerText', true))
+      if (text.includes('ATK Example Adapter') && text.includes('已授权')) break
+    }
+    const list = (await window.webContents.executeJavaScript('window.deviceAPI.resourceHub.listAdapters()', true)) as {
+      adapters: Array<{ adapterId: string; status: string }>
+    }
+    const ok =
+      records.length === 1 &&
+      records[0]?.status === 'authorized' &&
+      effective.length === 1 &&
+      list.adapters.length === 1 &&
+      list.adapters[0]?.status === 'authorized' &&
+      text.includes('ATK Example Adapter') &&
+      text.includes('已授权')
+    process.stdout.write(
+      `RESOURCES_SMOKE_VERIFY=${JSON.stringify(
+        {
+          ok,
+          dataDir: providedDir,
+          diskRecords: records.map((item) => ({ id: item.adapterId, status: item.status, version: item.version, permissions: item.permissions })),
+          effective: effective.map((item) => item.id),
+          ipcAdapters: list.adapters,
+          uiText: text.replace(/\s+/g, ' ').slice(0, 260),
+        },
+        null,
+        2,
+      )}\n`,
+    )
+    if (!ok) exitCode = 1
+  } catch (error) {
+    exitCode = 2
+    process.stdout.write(`RESOURCES_SMOKE_VERIFY_ERROR=${JSON.stringify(describeError(error))}\n`)
+  } finally {
+    runtime.hid.stop()
+    if (!window.isDestroyed()) window.destroy()
+  }
+  app.exit(exitCode)
+}
+
+/** 真实联调：用默认公开仓库 raw 地址执行一次资源检查（只读；不下载/不打开；写临时或 --data-dir 指定的 userData）。 */
+async function runResourcesCheckMode(): Promise<void> {
+  const providedDir = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
+  const tempRoot = providedDir ?? join(app.getPath('temp'), `kmhub-resources-check-${Date.now()}`)
+  mkdirSync(tempRoot, { recursive: true })
+  app.setPath('userData', tempRoot)
+  const runtime = createRuntime()
+  const action = await runtime.resourceHub.checkAll()
+  const updates = await runtime.resourceHub.checkUpdates()
+  process.stdout.write(
+    `RESOURCES_CHECK=${JSON.stringify(
+      {
+        ok: action.ok,
+        message: action.message,
+        snapshot: action.snapshot,
+        updateCheck: { ok: updates.ok, message: updates.message, status: updates.snapshot.updates.status },
+        dataDir: tempRoot,
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  runtime.hid.stop()
+  app.exit(action.ok ? 0 : 1)
+}
+
 void app.whenReady().then(async () => {
   if (dataDirArg) {
     try {
@@ -1377,6 +1690,18 @@ void app.whenReady().then(async () => {
   }
   if (isCatalogPersistCheckMode) {
     await runCatalogPersistCheckMode()
+    return
+  }
+  if (isResourcesUiSmokeMode) {
+    await runResourcesUiSmokeMode()
+    return
+  }
+  if (isResourcesSmokeVerifyMode) {
+    await runResourcesSmokeVerifyMode()
+    return
+  }
+  if (isResourcesCheckMode) {
+    await runResourcesCheckMode()
     return
   }
   if (isHubProbeMode) {
@@ -1493,6 +1818,16 @@ void app.whenReady().then(async () => {
 
   createWindow({ show: !isHiddenLaunch })
   runtime.profiles.startPeriodicBackups()
+  // 资源索引/适配器更新/主程序更新：启动后延迟 8s 只读检查一次，之后每 6h 一次；不下载、不打开、不授权。
+  resourceFirstCheckTimer = setTimeout(() => {
+    resourceFirstCheckTimer = null
+    void runtime.resourceHub.checkAll()
+  }, RESOURCE_CHECK_FIRST_DELAY_MS)
+  resourceFirstCheckTimer.unref?.()
+  resourcePeriodicTimer = setInterval(() => {
+    void runtime.resourceHub.checkAll()
+  }, RESOURCE_CHECK_INTERVAL_MS)
+  resourcePeriodicTimer.unref?.()
   void runtime.hid.start().then(() => runtime.profiles.syncAllConnected())
   void automation.initialize(settings).catch((error: unknown) => {
     process.stdout.write(`AUTOMATION_INIT_ERROR=${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n`)
@@ -1508,6 +1843,7 @@ void app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   // 托盘存在且非真正退出：窗口隐藏后保持后台运行（HID 监测/自动切换/备份继续）
   if (trayController?.created && !isQuitting) return
+  stopResourceTimers()
   automationRuntime?.stop()
   activeHid?.stop()
   activeProfiles?.stop()
@@ -1518,6 +1854,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isQuitting = true
+  stopResourceTimers()
   automationRuntime?.stop()
   activeHid?.stop()
   activeProfiles?.stop()

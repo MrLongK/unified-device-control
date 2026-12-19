@@ -1,6 +1,6 @@
 # 声明式适配器：manifest、授权与安全边界（ADAPTERS）
 
-> 日期：2026-12-20 · 模块：`electron/main/adapter-registry/{constants,import,authorization}.ts` 与资源中心 `resources/manifest.ts` / `resources/client.ts`（本批为独立模块+测试，**尚未接线 IPC/主进程/渲染层**，由负责人统一接线，见 `docs/RESOURCES-UPDATES.md` §7）。
+> 日期：2026-12-20 · 模块：`electron/main/adapter-registry/{constants,import,authorization}.ts` 与资源中心 `resources/manifest.ts` / `resources/client.ts` / `resources/hub.ts`。**第一批（模块+测试+文档）与第二批接线（IPC/主进程/设置页）均已完成；联调与冒烟见 §11。**
 > 一句话：**适配器 = 纯 JSON 声明 + 内置驱动白名单 + 用户授权登记；不执行第三方代码，授权≠写入许可。**
 
 ## 1. 目标与边界
@@ -187,9 +187,9 @@ evaluateManifest(manifest, record):
 
 | 项 | 说明 |
 | --- | --- |
-| 真实 IPC/主进程/UI 接线 | 未做（本批范围）：当前无从设置页导入/确认/撤销；导入文件选择（dialog）与预览持久化待接线 |
+| 真实 IPC/主进程/UI 接线 | **已做（第二批，见 §11）**：设置页「适配器」卡片 + 预览 Dialog + 真实 IPC；导入文件选择 dialog 已实现（smoke 注入路径，人工点选未验证） |
 | 真实第三方 manifest | 未实测（仅示例模板 + 测试数据）；无真实外部适配器发布 |
-| 索引–manifest 权限一致性 | 资源索引的 `requiredPermissions` 与 manifest 的 `requestedPermissions` 可能不一致；`applyAdapterUpdate` 用索引权限判断变化，`authorize` 用 manifest 权限；接线/发布需校验两者一致，或在接线中对下载后的 manifest 再核对并拒绝不一致（建议接线时加此校验，本批未实现自动比对） |
+| 索引–manifest 权限一致性 | **部分处理（第二批）**：`applyAdapterUpdate` 绑定前核对索引 `requiredPermissions` 与 manifest `requestedPermissions`，不一致则拒绝并回滚缓存；`checkAdapterUpdates` 仍按索引权限判变化；`confirm-import` 从文件导入时不与索引比对（发布流程仍需保证两者一致）。详见 §11.4 |
 | 网页 Hub 分析生成适配器 | 暂缓（§8.4）；本批无网页抓取/代码生成/隔离执行 |
 | 第三方可执行适配器/沙箱 | 不做；若未来需要独立安全设计（进程隔离/权限最小化/审计） |
 | 适配器多版本并存 | 不支持（按 id 单条授权/缓存保留 previous 供回滚，不并存多版本） |
@@ -203,3 +203,73 @@ evaluateManifest(manifest, record):
 - 示例/索引：`resources/index.json`、`resources/examples/adapter-manifest.example.json`。
 - 测试：`tests/adapter-import.test.ts`、`tests/adapter-authorization.test.ts`。
 - 文档：`docs/ADAPTERS.md`（本文件）、`docs/RESOURCES-UPDATES.md`。
+
+---
+
+> 第二批（接线）落地、联调证据与剩余限制见 §11；完整 IPC 表/文件清单见 `docs/RESOURCES-UPDATES.md` §10。
+
+## 11. 第二批：接线结果（2026-12-20，实际运行）
+
+> 资源中心 / 更新 / 适配器授权已接入应用：主进程装配、契约/IPC/preload、设置页「适配器」卡片与预览 Dialog；真实联调与冒烟见 §11.3。详细 IPC 表与文件清单见 `docs/RESOURCES-UPDATES.md` §10。
+
+### 11.1 接线落地
+
+- **主进程**：`electron/main/index.ts` 的 `createRuntime` 装配 `AdapterAuthorizationStore(userData)` 与 `ResourceHubService`；导入文件选择 `dialog.showOpenDialog`（默认 documents、json 过滤、≤64KB 由服务校验）；启动 8s 后 + 每 6h 只读检查（`checkAll`），**不自动 authorize、不自动 apply 权限变化**。
+- **IPC（Zod strict）**：`adapters:list`、`adapters:preview-import`、`adapters:confirm-import`（仅 `{adapterId, manifestSha256}`）、`adapters:revoke`、`adapters:check-updates`、`adapters:apply-update`（`{adapterId, version, sha256, confirmPermissions?}`）；状态变化 `events:resources-changed`。preload 暴露 `window.deviceAPI.resourceHub`。
+- **编排（`resources/hub.ts`）**：
+  - `previewImport`：对话框 → 读文件 → `importAdapterManifest`（≤64KB、schema、verified 拒绝、driver 白名单等）→ 返回预览（名称/品牌/版本/来源/型号/能力/权限/警告/内容指纹）；**不写授权、不写缓存**；预览按 `manifestSha256` 暂存主进程（一次性）。
+  - `confirmImport`：仅凭 id+预览哈希核对暂存文本并**重新导入校验**，通过后 `authorize` + 把 manifest 写入缓存（作为更新回滚基线）；哈希/标识不一致或预览过期均拒绝。
+  - `revokeAdapter`：撤销（记录保留 revoked）；立即不生效。
+  - `applyAdapterUpdate`：重新拉取索引并要求条目 id+version+sha256 匹配；未授权/已撤销 → `unauthorized`；权限变化未确认 → `requires-confirmation`（不下载/不改缓存/不改授权）；通过后下载校验 → 绑定前核对“索引 `requiredPermissions` = manifest `requestedPermissions`” → 一致才 `authorize` 新版本；**绑定失败自动回滚缓存**（缓存版本=授权版本）并保留待更新提示。
+- **设置页（`src/renderer/src/pages/settings.tsx` → `components/app/adapter-panel.tsx`）**：
+  - 卡片标题「适配器」，说明「声明式适配器；授权不等于写入许可」；右上「检查更新」「导入适配器」。
+  - 空状态「暂无适配器」；列表行：名称、版本、状态徽标（已授权/已撤销）、权限短标签（识别/展示/读取/写入；写入带 tooltip “写入仍受设备验证约束：授权适配器不等于获得写入许可”）、来源主机、「撤销」按钮（仅已授权）。
+  - 待更新行：「可更新/需确认更新：{名称} {版本}」；权限变化显示“新增权限：… / 移除权限：…”与“权限有变化：确认后生效；不确认则保持当前版本”；按钮「更新」/「确认更新」（后者带 `confirmPermissions:true`）。
+  - 预览 Dialog：「导入适配器」+ 状态提示（首次导入 / 已撤销，确认后重新启用 / 已授权，内容未变化 / 内容有变化，需重新确认）+ 名称·品牌·版本、来源、适用型号、声明能力（可写/只读）、请求权限、内容指纹（完整 `manifestSha256`）、警告（写入说明）；按钮「取消」/「确认并启用」。
+  - 文案集中在 `adapter-panel.tsx`（中文硬编码，与现有设置页一致），待 exec-devices 第二批 i18n 接字典。
+
+### 11.2 安全边界在调用链中的落点
+
+| 约束 | 落点 |
+| --- | --- |
+| 未授权不生效 | 无记录/已撤销/哈希/权限/版本变化 → 列表显示未授权或需确认；`effectiveManifests()` 仅返回 authorized 且复核通过者；`apply` 未授权直接拒绝 |
+| 授权 ≠ 写入许可 | `authorize` 只写记录；写入仍由 `identity/evidence` + 已验证能力注册表 + `KeyboardControlService` 决定；本批未改这些门禁与设备写入路径 |
+| 不执行第三方代码 | manifest 仅 JSON；driver 必须内置白名单；无 eval/require/动态加载 |
+| 权限/哈希变化需确认 | 导入预览提示状态；更新需确认（`requires-confirmation`）；索引权限与 manifest 不一致拒绝并回滚 |
+| 撤销立即生效 | `revoke` 后 `effectiveManifests()` 为空；列表可恢复需重新导入+确认 |
+| 持久化与防手改 | `adapter-authorizations.json` 原子写、损坏回退、载入逐条复核（篡改 manifest/permissions 丢弃）；smoke 以全新存储实例 + 新进程验证 |
+| 不信任 Renderer | `confirm` 只传 id+hash，主进程重读暂存文本重新校验；`apply` 只传 id/version/sha，主进程重新拉索引并核对权限一致性 |
+
+### 11.3 真实联调证据（2026-12-20 02:2x，实际运行；完整记录见 `docs/RESOURCES-UPDATES.md` §10.3）
+
+- **UI 冒烟**（`electron . --resources-ui-smoke`，临时 userData、真实渲染进程 + 真实 IPC + 注入示例 manifest 文件选择）：**14/14 检查通过、`consoleErrors=[]`**。与适配器相关：
+  - 初始“暂无适配器”；点「导入适配器」→ 预览 Dialog 显示“ATK Example Adapter · ATK · 1.0.0 / ATK RS7 RGB / 回报率 / 写入 / 首次导入 / 内容指纹”；确认前 IPC list=[]、全新实例 records=[]/effective=[]；
+  - 点「确认并启用」→ 列表“已授权”、IPC=1 authorized、全新实例 records=1 authorized/effective=1/权限 `[display,identity,write]`/版本 1.0.0、页面出现“来源：github.co…”与短标签“展示/识别/写入”；
+  - 点「撤销」→ 列表“已撤销”、全新实例 revoked/effective=0；
+  - 再次导入 → 预览提示“已撤销，确认后重新启用”→ 确认后恢复 authorized。
+- **重启持久化**（`--resources-smoke-verify --data-dir=<同一目录>`，新进程）：磁盘记录 authorized、effective 含 `atk.example-adapter`、IPC list 同、设置页渲染“ATK Example Adapter 1.0.0 已授权 …”；`ok=true`。
+- **示例文件**：用仓库 `resources/examples/adapter-manifest.example.json`（模板，id=`atk.example-adapter`，不匹配任何真实设备；仅授权/展示，不打开写入）。
+- **单元测试**：`tests/adapter-import.test.ts` 7 项、`tests/adapter-authorization.test.ts` 8 项、`tests/resources-hub.test.ts` 9 项（含更新权限变化需确认、索引/ manifest 权限不一致回滚、未授权拒绝、回滚基线）；全量 39 文件 307 项通过；eslint 0 error、tsc exit 0、build 成功。
+- **未改真实设备状态**：联调/冒烟全程未做设备写入（键盘保持 1000 Hz；鼠标离线）；未触碰真实 `%APPDATA%\KM Hub`（smoke 用 `--data-dir` 临时目录）。
+
+### 11.4 第二批未验证 / 限制
+
+| 项 | 说明 |
+| --- | --- |
+| 真实第三方 manifest | 仍未实测；仅示例模板与测试数据。真实发布适配器前需按流程提交 index 条目（id/version/sha256/size/path/requiredPermissions/models），并跑 `tests/resource-index-file.test.ts` |
+| 真实适配器更新（远端） | 线上 index `adapters` 为空，未走远端；更新/权限变化/回滚/不一致拒绝/未授权拒绝由 `tests/resources-hub.test.ts` 以 fake fetch 全链路覆盖（真实 ResourceClient/Cache/Updater/AuthorizationStore/Hub） |
+| 真实文件对话框 | smoke 注入示例路径（服务层读取/校验一致）；`dialog.showOpenDialog` 人工点选/取消未验证（取消由单测 picker 返回 null 覆盖） |
+| 预览暂存生命周期 | 预览在主进程内存暂存（按 manifestSha256，一次性消费；成功确认后删除；取消/关闭不删除，进程退出清空；旧预览无自动过期——仅当哈希相同才会命中，风险低）；未做多窗口并发预览隔离 |
+| 从文件导入 vs 索引 | 从任意文件导入的适配器可授权，但只有当索引存在相同 id+version+sha256 的条目时才参与更新/权限校验；否则不提示更新（`checkAdapterUpdates` 仅比较索引条目） |
+| 权限一致性的边界 | `apply` 时核对索引权限=manifest 权限；`confirm-import` 从文件导入时不与索引比对（因可能离线/先于发布）；发布流程需保证两者一致 |
+| UI 视觉与 i18n | 自动断言 + 截图（1440x900、非空）；我无法目视（模型无图像输入）；文案中文硬编码，待 i18n 第二批 |
+| 更新确认强度 | 更新行“确认更新”点击即带 `confirmPermissions:true`（点击前已展示新增/移除权限及“确认后生效”说明）；未二次弹窗；导入有完整预览 Dialog |
+| 打包 | 未重打安装包；打包版设置页卡片依赖远端 raw（可用性待打包后复验） |
+| 其他 | 网页 Hub 分析生成适配器仍暂缓；Ed25519 签名未实现；多版本并存不支持；`effectiveManifests()` 仍未被身份/能力面板消费（后续“已授权但未验证 → 只读/不显示写入”接线需设计） |
+
+## 12. 文件清单（第二批增量）
+
+- 修改：`electron/shared/contracts.ts`、`electron/main/ipc.ts`、`electron/preload/index.ts`、`electron/main/index.ts`、`src/renderer/src/pages/settings.tsx`、`electron/main/resources/manifest.ts`、`electron/main/updates/updater.ts`。
+- 新增：`electron/main/resources/hub.ts`、`src/renderer/src/components/app/resource-panel.tsx`、`src/renderer/src/components/app/adapter-panel.tsx`、`tests/resources-hub.test.ts`。
+- 文档：`docs/ADAPTERS.md`（本文件）、`docs/RESOURCES-UPDATES.md`。
+

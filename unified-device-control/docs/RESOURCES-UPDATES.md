@@ -1,6 +1,6 @@
 # 资源中心与更新（RESOURCES-UPDATES）
 
-> 日期：2026-12-20 · 模块：`electron/main/resources/*`、`electron/main/updates/*`、`resources/index.json`、`resources/examples/*`（本批为独立模块+测试，**尚未接线 IPC/主进程/渲染层**，由负责人统一接线，见 §7）。
+> 日期：2026-12-20 · 模块：`electron/main/resources/*`、`electron/main/updates/*`、`resources/index.json`、`resources/examples/*`。**第一批（独立模块+测试+文档）已完成；第二批接线（IPC/主进程/设置页）已完成并真实联调，见 §10（§7 为接线设计参考）。**
 > 依赖：仅 Node 内置模块 + 仓库现有 zod 4；模块不 import electron（fetch、时钟、路径均可注入），单测不触真实网络/真实 %APPDATA%。
 
 ## 1. 结论摘要
@@ -12,8 +12,8 @@
 | 资源客户端 | `resources/client.ts`：`fetchIndex`（超时 8s、≤2MB、严格校验；成功缓存索引；失败/离线回退上次成功索引 cached+offline，不抛）；`checkAdapterUpdates`（版本比较+权限变化；离线用缓存索引）；`downloadAdapter`（下载→size+sha256→cache）；`applyAdapterUpdate`（未授权→unauthorized；权限变化未确认→requires-confirmation 不下载；无变化→更新并保留旧版回滚）；`rollbackAdapter`；状态记录 `client-state.json` |
 | 主程序更新 | `updates/updater.ts`：`checkForUpdate` 自动检查（只读;可 offline/incompatible/error，不抛）；`downloadUpdate` **显式调用**（校验 size+sha256→`updatesDir/KM-Hub-Setup-<ver>.exe`；失败清理临时文件、保留旧记录）；`openInstaller` **显式调用**（校验路径在 updatesDir、文件存在、size+sha256 与记录一致后才调用注入 opener；不静默安装）；状态 `update-state.json` |
 | 仓库侧清单 | `resources/index.json`（合法示例：`adapters:[]`、`releases:[]`、`resources[]` 1 条真实示例 manifest）+ `resources/examples/adapter-manifest.example.json` |
-| 测试 | 新增 7 个测试文件、**60 项**：`tests/resource-{manifest,cache,client,index-file}.test.ts`、`tests/updater.test.ts`、`tests/adapter-{import,authorization}.test.ts`；全部通过（见 §6） |
-| 未验证 | 真实 GitHub raw 拉取（模块用注入 fetch，单测无网络）；真实主进程接线与 IPC；真实安装包下载/打开（用对象存储内容 + 注入 opener 模拟）；TOFU 风险无法消除（见 §5） |
+| 测试 | 第一批 7 文件 60 项；接线后新增 `tests/resources-hub.test.ts` 9 项 → **8 文件 69 项**；全量 39 文件 307 项（见 §6、§10.5） |
+| 未验证 | 真实断网离线、真实适配器更新（线上 adapters 为空）、真实大安装包下载/打开、真实文件对话框人工操作、UI 目视、i18n、打包复验（详见 §8、§10.6）；TOFU 风险无法消除（见 §5） |
 
 ## 2. 仓库结构与发布流程
 
@@ -160,7 +160,7 @@ node "$PNPM" exec vitest run tests/resource-manifest.test.ts tests/resource-cach
 
 其它门禁：`eslint` 对本批新增模块与测试 → 0 error；`tsc --noEmit`（全工程）在跑本批时通过（TC_EXIT=0）。未运行：`build`/`lint` 全量/`capture`/打包（按任务要求不跑）。
 
-## 7. 接线建议（最小接口，待负责人统一接入共享文件）
+## 7. 接线设计（最小接口；第二批已按此接线，实际落地与联调见 §10）
 
 > 本批**未修改** `electron/shared/contracts.ts`、`electron/main/ipc.ts`、`electron/preload/index.ts`、`electron/main/index.ts`、renderer、`package.json`、`electron-builder.yml`。以下为建议的最小接线（供接线人参考，不改变本批模块接口）。
 
@@ -207,7 +207,7 @@ const adapterAuth = new AdapterAuthorizationStore(app.getPath('userData'))
 - 设备详情回报率卡片无需新增；若接线展示“已应用适配器”来源，小标签即可。
 - i18n 接线时：上述文案进字典（本批未改 renderer，现有文案需按 4 语言补键；见 PLAN §7）。
 
-## 8. 未验证项与风险
+## 8. 未验证项与风险（第一批记录；第二批更新见 §10.6）
 
 | 项 | 状态/说明 |
 | --- | --- |
@@ -231,3 +231,105 @@ const adapterAuth = new AdapterAuthorizationStore(app.getPath('userData'))
 - 仓库资源：`resources/index.json`、`resources/examples/adapter-manifest.example.json`。
 - 测试：`tests/resource-manifest.test.ts`、`tests/resource-cache.test.ts`、`tests/resource-client.test.ts`、`tests/resource-index-file.test.ts`、`tests/updater.test.ts`、`tests/adapter-import.test.ts`、`tests/adapter-authorization.test.ts`。
 - 文档：`docs/RESOURCES-UPDATES.md`（本文件）、`docs/ADAPTERS.md`。
+
+---
+
+> 第二批（接线）新增/改动文件、接口、联调证据与剩余限制见 §10。
+
+## 10. 第二批：接线结果（2026-12-20，实际运行）
+
+> 本批把资源中心 / 更新 / 适配器授权接入应用（主进程 + 契约/IPC/preload + 设置页），并做真实联调与冒烟。**未改**既有 `settings:get/update/changed`、设备/档案/证据/写入门禁，未改 `package.json`/`electron-builder.yml`/`.gitignore`/`release/`/`packaging/`，未改 exec-devices 的 i18n 范围文件。
+
+### 10.1 实际改动文件
+
+- 修改（按 lead 指派）：
+  - `electron/shared/contracts.ts`：新增资源/更新/适配器 Zod strict 契约（`resourceHubResourcesSchema`、`updateViewSchema`、`adapterAuthorizationViewSchema`、`adapterUpdateInfoSchema`、`adapterListViewSchema`、`resourceHubSnapshotSchema`、`resourceHubActionSchema`、`adapterPreviewViewSchema`、`adapterPreviewResultSchema`、`adapterConfirmInputSchema`、`adapterIdInputSchema`、`adapterApplyInputSchema`、`adapterApplyResultSchema`、`updateVersionInputSchema`、`resourceChangedEventSchema` 等）与 13 个 `IpcChannel` 通道。
+  - `electron/main/ipc.ts`：`IpcDependencies` 增加 `resourceHub`；新增 11 个 handler（入参/出参均 Zod parse）；新增 `broadcastResourcesChanged`。
+  - `electron/preload/index.ts`：`deviceAPI.resourceHub`（`getStatus/check/getUpdateStatus/checkUpdates/downloadUpdate/openInstaller/listAdapters/previewImport/confirmImport/revokeAdapter/checkAdapterUpdates/applyAdapterUpdate/onChanged`）；不暴露任意 channel/Node 对象。
+  - `electron/main/index.ts`：`createRuntime` 装配 `ResourceCache`（userData/resource-cache）、`ResourceClient`（`createHttpFetch`：Node 原生 fetch + AbortController 超时 + 大小上限 + `redirect:'error'`）、`Updater`（userData/updates；opener=`shell.openPath`）、`AdapterAuthorizationStore`（userData）、`ResourceHubService`；正常启动 8s 后首次 + 每 6h 只读 `checkAll`（`unref`，退出清理）；导入文件选择 `dialog.showOpenDialog`（documents、json、≤64KB 由服务校验）；新增 `--resources-check` / `--resources-ui-smoke` / `--resources-smoke-verify` / `--resources-smoke-out=<dir>`（在 `isCliMode` 内，不占单实例锁）。
+  - `src/renderer/src/pages/settings.tsx`：左列追加 `<ResourcePanel />`、`<AdapterPanel />`；不新增路由、不改设置页标题（仍含“外观”）。
+- 新增：
+  - `electron/main/resources/hub.ts`：`ResourceHubService` 编排（快照 / `checkAll` / `checkUpdates` / `downloadUpdate` / `openInstaller` / `previewImport` / `confirmImport` / `revokeAdapter` / `checkAdapterUpdates` / `applyAdapterUpdate`）；依赖注入，可单测。
+  - `src/renderer/src/components/app/resource-panel.tsx`、`adapter-panel.tsx`：两张卡片与预览 Dialog；**本批新增 UI 文案集中在这两个文件**（便于 i18n 第二批接字典）。
+  - `tests/resources-hub.test.ts`：9 项编排/状态机/更新/回滚/显式动作测试。
+- 模块调整（第一批文件）：`resources/manifest.ts` 默认 base URL 改为 `.../main/unified-device-control/`（单仓库子目录，真实 raw 验证）；`updates/updater.ts`：`latest.json` 404 视为暂无更新（`up-to-date`），不再报错。
+- 未改：`evidence.ts`/`capabilities.ts`/`keyboard-control.ts`/`identity/*`、`package.json`、`electron-builder.yml`、`.gitignore`、`release/`、`packaging/`、`docs/STATUS.md`、`README.md`、`docs/PLATFORM-AUTOMATION.md`、`docs/QA-REPORT.md`、`docs/TEST-CHECKLIST.md`、`docs/BUILD-RELEASE.md`。
+
+### 10.2 落地接口（实际命名）
+
+| IPC 通道 | 入参（Zod） | 出参（Zod） | 行为/门禁 |
+| --- | --- | --- | --- |
+| `resources:status` | 无 | `ResourceHubSnapshot` | 只读快照（不联网） |
+| `resources:check` | 无 | `ResourceHubAction` | `fetchIndex` + `checkAdapterUpdates` + `checkForUpdate`；**只读**，不下载/不打开/不授权 |
+| `events:resources-changed` | — | `{ at }` | 状态变化广播；Renderer 订阅后重新拉取 |
+| `updates:status` | 无 | `ResourceHubSnapshot` | 同 `resources:status` |
+| `updates:check` | 无 | `ResourceHubAction` | 仅主程序更新检查（只读） |
+| `updates:download` | `{ version }` | `ResourceHubAction` | 仅显式点击；校验 size+sha256 后落盘；不打开/不安装 |
+| `updates:open` | `{ version }` | `ResourceHubAction` | 仅显式二次确认；校验路径在 updatesDir、文件存在、size+sha256 与记录一致后 `shell.openPath`；不静默安装 |
+| `adapters:list` | 无 | `AdapterListView` | 授权记录 + 待更新（含权限变化） |
+| `adapters:preview-import` | 无 | `AdapterPreviewResult` | 系统对话框选文件（documents/*.json）→ ≤64KB → 严格校验 → 预览（不入库、不启用）；预览在主进程暂存（一次性） |
+| `adapters:confirm-import` | `{ adapterId, manifestSha256 }` | `ResourceHubAction` | 仅凭 id+预览哈希核对暂存并**重新校验**；`authorize` + 写缓存基线（作为回滚基线）；不信任 Renderer 传入权限/verified |
+| `adapters:revoke` | `{ adapterId }` | `ResourceHubAction` | 撤销记录保留 revoked、立即不生效 |
+| `adapters:check-updates` | 无 | `ResourceHubAction` | 只读检查（基于当前索引 + 已授权版本） |
+| `adapters:apply-update` | `{ adapterId, version, sha256, confirmPermissions? }` | `AdapterApplyResult` | 仅显式；重新拉取索引并要求 id+version+sha256 匹配；权限变化且未确认→`requires-confirmation`（不下载/不改缓存/不改授权）；通过后下载校验、绑定新授权；**绑定失败自动回滚缓存**（缓存版本=授权版本）并保留待更新提示；写入门禁不变 |
+
+安全门禁要点：
+- 预览一次性消费；`confirm-import` 重新 `importAdapterManifest` 校验 id/hash；
+- `apply-update` 在绑定前核对“索引 `requiredPermissions` = manifest 实际 `requestedPermissions`”，不一致拒绝并回滚（防止按索引判“无变化”而 manifest 实际扩权）；
+- 未授权/已撤销 → 不应用；下载/打开/确认/撤销/应用均须显式 IPC 调用，无任何自动路径；
+- `broadcastResourcesChanged` 只发 `{ at }`；preload 事件处理不做 zod 解析（原因见 §10.4）。
+
+### 10.3 真实联调证据（2026-12-20 02:2x，实际运行）
+
+1. **远端 raw 可达 + 内容一致**：
+   - `git ls-remote origin refs/heads/main` = `9ba9832…`（接线开始时本地 HEAD 与远端一致；`resources/index.json` 已在 `4826cb6` 推送）。
+   - `curl -sS -m 12 https://raw.githubusercontent.com/MrLongK/unified-device-control/main/unified-device-control/resources/index.json` → **HTTP 200**，469B，0.51s；正文与本地 `resources/index.json` 一致（`generatedAt/adapters/releases/resources` 相同，sha256 `874d410e…`）。
+2. **`electron . --resources-check --data-dir=<临时目录>`（真实网络、真实应用主进程路径）**：
+   - 输出 `ok=true`、`message=已是最新`；`resources.online=true`、`cached=false`、`indexSha256=874d410e…`（与本地文件一致）、`adaptersAvailable=0`；`updates.status=up-to-date`（`resources/release/latest.json` 尚未发布 → 404 视为暂无更新）、`release=null`；`adapters.adapters=[]`。
+   - 落盘：`client-state.json`、`index-cache.json`、`updates/update-state.json`；**无**下载 exe、**无**适配器授权文件。
+3. **`electron . --resources-ui-smoke --data-dir=<临时目录>`（真实窗口 + 真实 IPC + 真实设置页，不联网）**：
+   - **14/14 检查通过，`consoleErrors=[]`**：设置页渲染“资源与更新/适配器”卡片与“暂无适配器”；初始按钮无“下载更新/打开安装包/确认打开”；点“导入适配器”→ 预览 Dialog 显示“ATK Example Adapter · ATK · 1.0.0 / ATK RS7 RGB / 回报率 / 写入 / 首次导入 / 内容指纹”；**确认前** `listAdapters=[]` 且全新 `AdapterAuthorizationStore` 实例 records/effective 均为空；点“确认并启用”→ 列表“已授权”、IPC adapters=1 authorized、全新实例 records authorized 且 effective=1、权限 `[display,identity,write]`、版本 1.0.0；点“撤销”→ 列表“已撤销”、全新实例 revoked 且 effective=0；再次导入提示“已撤销，确认后重新启用”→ 确认后恢复 authorized。
+   - 截图 4 张（1440x900 PNG，非空 52–121KB）：`_toolchain/resource-smoke-shots/resources-settings-{initial,preview,authorized,revoked}.png`。**我无法目视图片**（当前模型无图像输入）；仅自动断言 + PNG 尺寸/字节核对；视觉请 lead/用户复核。
+4. **`electron . --resources-smoke-verify --data-dir=<同一目录>`（新进程，验证重启持久化）**：
+   - 磁盘记录 `atk.example-adapter / authorized / 1.0.0 / [display,identity,write]`；`effective=[atk.example-adapter]`；IPC list 同；设置页渲染“ATK Example Adapter 1.0.0 已授权 展示 识别 写入 来源：github.co…”；`ok=true`。
+5. **启动自动检查（真实主流程 `electron . --hidden --data-dir=<临时目录>` 运行 14s 后由 timeout 结束；exit 124 为预期终止）**：
+   - `APP_READY` 后 8s 自动 `checkAll`：`client-state.json` 的 `lastIndexCheckAt=2026-12-19T18:24:57.810Z`、`lastIndexOk=true`、`lastIndexOffline=false`、`lastIndexSha256=874d410e…`；`update-state.json` `lastCheckStatus=up-to-date`；`index-cache.json` 已写。
+   - `updates/` 仅 `update-state.json`（无 exe）、无 `adapter-authorizations.json`、无 `resource-cache/state.json` → **未自动下载、未自动授权**。
+6. **回归**：`electron . --ui-routes-smoke` → 9 页全部 `ok`（devices/device/library/hub/settings/diagnostics/mouse/keyboard/profiles），`consoleErrors=[]`。
+
+### 10.4 接线中发现并处理的问题
+
+| 问题 | 处理 |
+| --- | --- |
+| 默认 base URL 少了 `unified-device-control/` 子目录（工程在单仓库子目录，旧 URL 会 404） | 改为 `https://raw.githubusercontent.com/MrLongK/unified-device-control/main/unified-device-control/`；真实 raw 200 复核（§10.3-1/2） |
+| `resources/release/latest.json` 尚未发布时 404 被当作“检查失败” | `updater.checkForUpdate`：HTTP 404 → `up-to-date`（不报错、不提示更新）；其他失败仍 `error`/离线仍 `offline`；有单测覆盖 |
+| 确认导入未把 manifest 写入缓存 → 首次更新没有旧版可回滚 | `confirmImport` 确认后把 manifest 写入缓存（`writeCachedManifest`，失败不阻断启用）；更新后 `previous`=旧版；单测断言 `previousVersion` |
+| 适配器更新绑定新授权时，索引权限与 manifest 实际权限可能不一致 | `applyAdapterUpdate` 绑定前核对两者；不一致 → `failed` 并**自动回滚缓存**（缓存版本=授权版本）、保留待更新；单测覆盖（1.2.0 保持、提示“索引权限与 manifest 不一致 / 已回滚”） |
+| 离线时 `updates:check` 的 ok 语义 | 离线 → `ok=false, message=离线`；`resources:check` 有缓存时 `ok=true, message=离线，使用缓存` |
+| preload 事件 `safeParse` 触发 zod 文档生成，在页面 CSP `script-src 'self'` 下产生 `EvalError: Code generation from strings disallowed` 刷 console | `resourceHub.onChanged` 改为最小结构校验（`payload.at` 为 string），不引 zod；UI smoke consoleErrors 归零。既有事件（settings/profile/catalog 等）未改（非本批范围；若后续观察到同类报错可按同法处理） |
+| 冒烟误判“打开安装包”（说明文案含该词） | 改为按按钮文本断言（`buttonLabels`），确认初始无“下载更新/打开安装包/确认打开”按钮 |
+
+### 10.5 测试与门禁（实际运行）
+
+- 新增 `tests/resources-hub.test.ts` **9 项**：checkAll 在线/离线（缓存回退/无缓存）；预览→确认→撤销→重新确认 + 全新存储实例持久化核对；索引权限与 manifest 不一致→回滚；适配器更新（权限不变应用、权限变化需确认、未授权不可应用、回滚基线）；主程序更新（检查可用→显式下载→显式打开，未下载不可打开、不自动打开）；检查失败/离线；`checkAdapterUpdates` 只读；契约枚举与未授权不生效。
+- 本批相关 8 个测试文件 **69 项全部通过**（60 + 9）。
+- 全量 `vitest run`：**39 files / 307 tests passed**（4.27s；含并行成员新测试，无回归）。
+- `eslint`（本批模块 + 改动文件 + 新测试）**0 error**；`tsc --noEmit` **exit 0**；`pnpm build`（tsc + electron-vite build）**成功**（out/main、out/preload、out/renderer 重建）。
+- Electron 模式：`--resources-check` exit 0；`--resources-ui-smoke` exit 0（14/14）；`--resources-smoke-verify` exit 0；`--ui-routes-smoke` exit 0（9/9）；`--hidden` 自动检查写入状态成功（见 §10.3-5）。
+
+### 10.6 未验证 / 限制（第二批更新）
+
+| 项 | 状态/说明 |
+| --- | --- |
+| 真实断网/超时/代理/重定向 | 未实测：真实网络仅验证 200 在线路径；离线回退/超时/校验失败由单测 fake fetch 覆盖（`fetchIndex` 回退缓存、`checkUpdates` offline、`checkAll` 离线缓存）；真机断网/代理待验 |
+| 真实适配器更新（远端） | 未走远端：线上 `index.json` 的 `adapters` 为空（不发布真实适配器）；更新/权限变化/回滚/绑定失败均以 fake fetch 单测覆盖（含真实 `ResourceClient`+`ResourceCache`+`Updater`+`AdapterAuthorizationStore`+ `ResourceHubService` 全链路） |
+| 真实安装包下载/打开（~130MB） | 未实测：updater 测试用合成字节；整包读入内存（arrayBuffer）再写盘，内存峰值待观察；120s 下载超时默认值未在大文件上验证 |
+| 真实文件对话框 | 未人工点选：smoke 注入固定示例文件路径（服务层读取/校验路径相同）；`dialog.showOpenDialog` 参数（documents、json、标题）已实现，未人工操作验证；取消路径由单测（picker 返回 null）覆盖 |
+| UI 视觉 | 自动断言 + 4 张 1440x900 截图（非空）；我无法目视（模型无图像输入），布局/截断/暗色对比请 lead 或用户查看截图确认 |
+| i18n | 新卡片文案中文硬编码（与现有 settings.tsx 一致），集中在 `resource-panel.tsx`/`adapter-panel.tsx`；`resources:check` 等返回的 message 为中文短句；待 exec-devices 第二批接入 4 语言字典（可改为 Renderer 按状态枚举生成文案） |
+| 打包后复验 | 未重打安装包（由 lead 在波次完成后统一重打）；打包后资源检查/示例 manifest 不随包（示例仅仓库/开发 smoke 用），设置页卡片在打包版应仍可用（依赖远端 raw） |
+| 适配器更新 UI 确认强度 | 更新行“确认更新”一键即带 `confirmPermissions:true`（点击前已展示新增/移除权限与说明）；未做再次弹窗；导入有完整预览 Dialog 二次确认；如需更强确认可后续加 Dialog |
+| 6h 周期 | 未实跑 6h；8s 首次自动检查已实跑（§10.3-5）；`unref` + 退出清理已实现 |
+| 主程序更新下载/打开真实流程 | 未用真实安装包演练：`updates:download`/`updates:open` 的 IPC 通路只在单测/服务层验证；UI smoke 未触发（无 release）；真机需在发布 latest.json 后演练 |
+| 其他 | TOFU/无签名/不自动安装/网页 Hub 分析暂缓不变；`resources[]` 仍未消费；单进程假设（无并发锁）；`adapters` 多版本并存不支持 |
+

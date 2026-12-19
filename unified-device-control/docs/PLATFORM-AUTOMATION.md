@@ -269,3 +269,22 @@
 - 待 i18n 收口后复跑全仓 `pnpm typecheck && pnpm lint && pnpm test`；当前 6 lint / 若干 typecheck / 5 测试失败来自 i18n 进行中文件（非本模块）。
 - 人工验收项：托盘图标/菜单目视（点击显示/退出）、系统对话框默认文档目录、Win+D/开始菜单/锁屏前台分类、安装包下的自启动注册表与卸载清理。
 - 可选后续：常驻前台 watcher（降开销）、设备详情来源标签（自动/手动/桌面）、按窗口标题匹配/多开进程区分、自动切换失败状态的可视化（设备/配置中心短标签）、托盘「打开原厂 Hub」菜单项按需接线。
+
+## 17. 修复记录：preload 事件被吞（zod 4 JIT vs CSP，2026-12-20 02:40）
+
+- **现象（exec-devices 实测）**：preload 事件回调中的 `settingsChangedEventSchema.safeParse(payload)` 及同类（device/hid/hub/profile/catalog）在隔离世界触发 zod 4 JIT，报 `EvalError: Code generation from strings disallowed for this context`（`new Function` 被 CSP 禁止），异常被吞导致事件不触发：`updateSettings({language:'ja'})` 返回 ok、设置已 ja，但 `onSettingsChanged` 回调 0 次、`html lang` 不变、页面仍为旧语言（重载后才生效）。同类问题也影响设备/档案/目录/资源事件的即时刷新。
+- **根因**：zod 4 对对象 schema 默认生成 fastpass（`new Function`）；且 zod 在 **schema 创建时** 捕获 `jitless` 开关（`const jit = !core.globalConfig.jitless`），因此只在 preload 模块体里调用 `z.config({ jitless: true })` 不够——contracts 中的 schema 已在 import 求值阶段创建完毕。实测验证：先建 schema 再 config 仍抛 EvalError；config 先于 schema 创建则安全。
+- **修复**：
+  1. `electron/shared/contracts.ts`：在 `import { z } from 'zod'` 之后、定义任何 schema 之前 `z.config({ jitless: true })`（zod 4.6.7 支持；对所有引入 contracts 的进程生效；重复调用无副作用）。
+  2. `electron/preload/index.ts`：顶部 `import { z } from 'zod'` 并在 imports 后再次 `z.config({ jitless: true })`（兜底）；所有事件 handler 改用 `electron/shared/event-parse.ts` 的 `parseEventPayload` / `parseAtEvent`（try/catch 包裹，解析异常返回 null 不抛出；目录/资源等仅含 `at` 的简单事件在异常时回退最小结构仍驱动刷新）；`resourceHub.onChanged` 也改用同一 helper。
+  3. 新增 `tests/event-parse.test.ts`（4 项）：断言 `z.config().jitless === true`；在屏蔽 `new Function`（模拟 CSP）下设置事件/自动化/新建 schema 仍可解析；解析抛错被吞并返回 null；`at` 结构回退。`tests/settings-contracts.test.ts` 5 项不变。
+- **真机实测（新构建 + `--data-dir=_toolchain/platform-test-data3` + CDP，02:38–02:40）**：
+  - 初始 `html lang=zh-Hans`、中文界面；注入 `onSettingsChanged/onCatalogChanged/onProfileChanged/onHidChanged/onDeviceChanged/onHubStateChanged` 监听与 `window.onerror/console.error` 采集；调用 `updateSettings({language:'ja'})` → 返回 `ok:true`；`window.__evts` 收到 1 条 `settings(ja)`；`document.documentElement.lang==='ja'`；界面即时变日文（「接続済み」「マイデバイス」「新しいグループ」「ベンダー Hub を開く」），**未重载**；`errs=[] / consoleErrs=[]`；
+  - 切回 `zh-Hans` → 收到第 2 条 settings 事件、`lang=zh-Hans`、界面即时回中文；
+  - 创建分组 → catalog 事件到达（1 条）；删除 → 第 2 条（`已删除分组，设备移至未分组`）；
+  - 新建配置「临时配置」→ profile 事件到达（1 条）；删除 → 第 2 条；
+  - 全程无 `EvalError`/Uncaught（窗口错误采集为空、主进程日志无相关错误；唯一日志错误是我测试脚本传错 `deleteCatalogGroup` 参数的一次 ZodError，已用正确签名清理并复核）；
+  - 结束后临时数据目录恢复 `language: zh-Hans`、自动化空配置；测试实例已退出，仅保留他人 review 实例（未触碰）。
+- **回归（修复后）**：`pnpm typecheck` 0 error、`pnpm lint` 0 error、`pnpm test` **312/312（40 文件）**、`pnpm exec electron-vite build` 成功、`electron . --smoke` SMOKE_OK。
+- **注意**：i18n 测试若复用旧构建产物需重建；本修复已包含在 02:37 的 `out/` 构建中。用户可观察的收益：设置/语言/设备/档案/目录/资源事件即时刷新，无需重载。
+

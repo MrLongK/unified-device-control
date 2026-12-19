@@ -2,6 +2,12 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import {
+  adapterApplyInputSchema,
+  adapterApplyResultSchema,
+  adapterConfirmInputSchema,
+  adapterIdInputSchema,
+  adapterListViewSchema,
+  adapterPreviewResultSchema,
   appInfoSchema,
   appSettingsSchema,
   capabilityValueSchema,
@@ -41,9 +47,13 @@ import {
   pickedExecutableSchema,
   profilesSnapshotSchema,
   readCapabilityInputSchema,
+  resourceChangedEventSchema,
+  resourceHubActionSchema,
+  resourceHubSnapshotSchema,
   settingsUpdateResultSchema,
   settingsPatchSchema,
   setDeviceConnectedInputSchema,
+  updateVersionInputSchema,
   windowControlActionSchema,
   writeAndVerifyResultSchema,
   writeCapabilityInputSchema,
@@ -69,6 +79,7 @@ import type { HidWatcher } from './hid/watch'
 import type { IdentityService } from './identity/service'
 import type { HubController } from './hub/controller'
 import type { HubShowcaseService } from './hub/showcase'
+import type { ResourceHubService } from './resources/hub'
 import { HUB_ENTRIES } from './hub/registry'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 
@@ -82,6 +93,7 @@ export interface IpcDependencies {
   profiles: ProfileService
   catalog: CatalogService
   settings: AppSettingsStore
+  resourceHub: ResourceHubService
   /** 同步开机自启动登录项；返回失败原因由设置写入返回给界面（CLI/自检模式不提供） */
   applyAutoStart?: (enabled: boolean) => { ok: boolean; error?: string }
   /** 手动应用配置成功后通知自动切换：当前前台不变期间保持手动配置（CLI/自检模式不提供） */
@@ -132,6 +144,14 @@ export function broadcastSettingsChanged(settings: StoreAppSettings | AppSetting
   const payload = settingsChangedEventSchema.parse({ settings: appSettingsSchema.parse(rest) })
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IpcChannel.settingsChangedEvent, payload)
+  }
+}
+
+/** 资源中心/更新/适配器授权状态变化广播：界面据此刷新设置页卡片。 */
+export function broadcastResourcesChanged(): void {
+  const payload = resourceChangedEventSchema.parse({ at: new Date().toISOString() })
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.resourceHubChangedEvent, payload)
   }
 }
 
@@ -538,5 +558,60 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
       snapshot: await dependencies.profiles.snapshot(),
       result: null,
     })
+  })
+
+  /* ---------------- 资源中心 / 更新 / 适配器授权 ---------------- */
+
+  ipcMain.handle(IpcChannel.resourceHubStatus, async () =>
+    resourceHubSnapshotSchema.parse(await dependencies.resourceHub.snapshot()),
+  )
+
+  ipcMain.handle(IpcChannel.resourceHubCheck, async () =>
+    resourceHubActionSchema.parse(await dependencies.resourceHub.checkAll()),
+  )
+
+  ipcMain.handle(IpcChannel.updateStatus, async () =>
+    resourceHubSnapshotSchema.parse(await dependencies.resourceHub.snapshot()),
+  )
+
+  ipcMain.handle(IpcChannel.updateCheck, async () =>
+    resourceHubActionSchema.parse(await dependencies.resourceHub.checkUpdates()),
+  )
+
+  ipcMain.handle(IpcChannel.updateDownload, async (_event, raw: unknown) => {
+    const { version } = updateVersionInputSchema.parse(raw)
+    return resourceHubActionSchema.parse(await dependencies.resourceHub.downloadUpdate(version))
+  })
+
+  ipcMain.handle(IpcChannel.updateOpen, async (_event, raw: unknown) => {
+    const { version } = updateVersionInputSchema.parse(raw)
+    return resourceHubActionSchema.parse(await dependencies.resourceHub.openInstaller(version))
+  })
+
+  ipcMain.handle(IpcChannel.adapterList, async () =>
+    adapterListViewSchema.parse(await dependencies.resourceHub.listAdapters()),
+  )
+
+  ipcMain.handle(IpcChannel.adapterPreviewImport, async () =>
+    adapterPreviewResultSchema.parse(await dependencies.resourceHub.previewImport()),
+  )
+
+  ipcMain.handle(IpcChannel.adapterConfirmImport, async (_event, raw: unknown) => {
+    const input = adapterConfirmInputSchema.parse(raw)
+    return resourceHubActionSchema.parse(await dependencies.resourceHub.confirmImport(input))
+  })
+
+  ipcMain.handle(IpcChannel.adapterRevoke, async (_event, raw: unknown) => {
+    const { adapterId } = adapterIdInputSchema.parse(raw)
+    return resourceHubActionSchema.parse(await dependencies.resourceHub.revokeAdapter(adapterId))
+  })
+
+  ipcMain.handle(IpcChannel.adapterCheckUpdates, async () =>
+    resourceHubActionSchema.parse(await dependencies.resourceHub.checkAdapterUpdates()),
+  )
+
+  ipcMain.handle(IpcChannel.adapterApplyUpdate, async (_event, raw: unknown) => {
+    const input = adapterApplyInputSchema.parse(raw)
+    return adapterApplyResultSchema.parse(await dependencies.resourceHub.applyAdapterUpdate(input))
   })
 }

@@ -23,8 +23,9 @@ import {
 export const RESOURCE_ALLOWED_HOSTS = ['raw.githubusercontent.com', 'cdn.jsdelivr.net'] as const
 export type ResourceAllowedHost = (typeof RESOURCE_ALLOWED_HOSTS)[number]
 
+// 仓库为 workspace 根单仓库：工程文件位于 unified-device-control/ 子目录，raw 路径需带此前缀。
 export const DEFAULT_RESOURCE_BASE_URL =
-  'https://raw.githubusercontent.com/MrLongK/unified-device-control/main/'
+  'https://raw.githubusercontent.com/MrLongK/unified-device-control/main/unified-device-control/'
 export const DEFAULT_INDEX_PATH = 'resources/index.json'
 
 /** 索引响应上限 2MB；单个资源文件上限 2MB；安装包上限 512MB（主程序更新另见 updates/updater.ts）。 */

@@ -16,6 +16,11 @@ import {
   translateMessage,
 } from '../src/renderer/src/i18n/core'
 import { zhHans, type MessageKey } from '../src/renderer/src/i18n/dictionaries/zh-Hans'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { I18nProvider, useI18n } from '../src/renderer/src/i18n'
+import { profileDisplayName } from '../src/renderer/src/lib/profile-labels'
+import { mockConnectionLabel, mockDeviceModel } from '../src/renderer/src/lib/mock-labels'
 
 const keys = Object.keys(zhHans) as MessageKey[]
 
@@ -135,6 +140,10 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
       ['已保存设备顺序', 'message.catalog.deviceOrderSaved'],
       ['分组名称已存在', 'message.catalog.groupNameDuplicate'],
       ['分组不存在', 'message.catalog.groupNotFound'],
+      ['写入成功，回读值与目标值一致', 'message.device.writeVerified'],
+      ['该能力为只读或未验证，禁止写入', 'message.device.notWritable'],
+      ['该能力尚无验证证据，禁止写入', 'message.device.notVerifiedWrite'],
+      ['设备在超时时间内未响应', 'message.device.timeout'],
     ]
     for (const [text, key] of known) {
       const hit = messageKeyFromText(text)
@@ -152,6 +161,10 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
       ['分组数量不能超过 30 个', 'message.catalog.tooManyGroups', 'Cannot have more than 30 groups'],
       ['设备名称不能超过 24 个字符', 'message.catalog.deviceNameTooLong', 'Device name cannot exceed 24 characters'],
       ['配置名称不能超过 24 个字符', 'message.profile.nameTooLong', 'Profile name cannot exceed 24 characters'],
+      ['回读不一致：目标 2000，回读 1000', 'message.device.mismatch', 'Readback mismatch: target 2000, readback 1000'],
+      ['设备不存在: mock:nova-x1', 'message.device.notFound', 'Device not found: mock:nova-x1'],
+      ['设备未连接: mock:nova-x1', 'message.device.notConnected', 'Device not connected: mock:nova-x1'],
+      ['能力不存在: mouse.dpi', 'message.device.capabilityMissing', 'Capability not found: mouse.dpi'],
     ]
     for (const [text, key, enText] of cases) {
       const hit = messageKeyFromText(text)
@@ -166,7 +179,10 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
     expect(translateMessage(createTranslator('zh-Hant'), '已创建配置')).toBe('已建立設定檔')
     expect(translateMessage(createTranslator('ja'), '同步失败，请重试')).toBe('同期に失敗しました。再試行してください')
     expect(translateMessage(createTranslator('zh-Hans'), '已移动设备')).toBe('已移动设备')
-    expect(translateMessage(createTranslator('en'), '设备不存在: hid:373b:1044:atk-rs7-rgb')).toBe('设备不存在: hid:373b:1044:atk-rs7-rgb')
+    expect(translateMessage(createTranslator('en'), '设备不存在: hid:373b:1044:atk-rs7-rgb')).toBe('Device not found: hid:373b:1044:atk-rs7-rgb')
+    expect(translateMessage(createTranslator('en'), '回读不一致：目标 4000，回读 1000')).toBe('Readback mismatch: target 4000, readback 1000')
+    expect(translateMessage(createTranslator('ja'), '设备在超时时间内未响应')).toBe('デバイスがタイムアウト時間内に応答しませんでした')
+    expect(translateMessage(createTranslator('en'), '设备异常')).toBe('设备异常')
     expect(translateMessage(createTranslator('en'), '   已保存 ')).toBe('Saved')
     expect(translateMessage(createTranslator('en'), null, 'fallback')).toBe('fallback')
     expect(translateMessage(createTranslator('en'), '')).toBe('')
@@ -182,5 +198,49 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
     for (const language of LANGUAGES) {
       expect(createTranslator(language)('app.preloadUnavailable')).not.toContain('preload')
     }
+  })
+})
+
+describe('内置名称映射（配置档案 / 演示 Mock 设备）', () => {
+  it('配置档案「默认配置」与「X 副本」按语言展示；zh-Hans 保持原文；自定义名原样', () => {
+    expect(profileDisplayName(createTranslator('zh-Hans'), '默认配置')).toBe('默认配置')
+    expect(profileDisplayName(createTranslator('zh-Hant'), '默认配置')).toBe('預設設定檔')
+    expect(profileDisplayName(createTranslator('en'), '默认配置')).toBe('Default profile')
+    expect(profileDisplayName(createTranslator('ja'), '默认配置')).toBe('デフォルトプロファイル')
+    expect(profileDisplayName(createTranslator('zh-Hans'), '我的配置 副本')).toBe('我的配置 副本')
+    expect(profileDisplayName(createTranslator('en'), '我的配置 副本')).toBe('我的配置 copy')
+    expect(profileDisplayName(createTranslator('en'), 'My profile')).toBe('My profile')
+    expect(profileDisplayName(createTranslator('en'), '', 'fallback')).toBe('fallback')
+  })
+
+  it('Mock 设备型号/连接方式按语言展示；未知设备/连接原样回退；品牌 Nova/Aero 不翻译', () => {
+    expect(mockDeviceModel(createTranslator('zh-Hans'), 'mock:nova-x1', 'fallback')).toBe('X1-W 无线鼠标')
+    expect(mockDeviceModel(createTranslator('en'), 'mock:nova-x1', 'fallback')).toBe('X1-W Wireless Mouse')
+    expect(mockDeviceModel(createTranslator('ja'), 'mock:aero-75', 'fallback')).toBe('A75 磁気スイッチキーボード')
+    expect(mockDeviceModel(createTranslator('zh-Hant'), 'mock:aero-75', 'fallback')).toBe('A75 磁軸鍵盤')
+    expect(mockDeviceModel(createTranslator('en'), 'mock:unknown', 'fallback')).toBe('fallback')
+    expect(mockConnectionLabel(createTranslator('zh-Hans'), '2.4 GHz · 接收器')).toBe('2.4 GHz · 接收器')
+    expect(mockConnectionLabel(createTranslator('en'), '2.4 GHz · 接收器')).toBe('2.4 GHz · Receiver')
+    expect(mockConnectionLabel(createTranslator('en'), 'USB-C 有线')).toBe('USB-C wired')
+    expect(mockConnectionLabel(createTranslator('ja'), 'USB-C 有线')).toBe('USB-C 有線')
+    expect(mockConnectionLabel(createTranslator('en'), 'Bluetooth')).toBe('Bluetooth')
+  })
+})
+
+describe('I18nProvider（language 由外部注入）', () => {
+  function Probe(): React.JSX.Element {
+    const { language, t, formatNumber } = useI18n()
+    return createElement('span', null, `${language}|${t('devices.title')}|${t('profiles.defaultProfileName')}|${formatNumber(1600)}`)
+  }
+  const render = (language?: string): string =>
+    renderToStaticMarkup(createElement(I18nProvider, { language, children: createElement(Probe) }))
+
+  it('按注入语言渲染，并可切换语言；缺省/未知回退 zh-Hans', () => {
+    expect(render('en')).toContain('en|My devices|Default profile|1,600')
+    expect(render('ja')).toContain('ja|マイデバイス|デフォルトプロファイル|1,600')
+    expect(render('zh-Hant')).toContain('zh-Hant|我的裝置|預設設定檔|1,600')
+    expect(render('zh-Hans')).toContain('zh-Hans|我的设备|默认配置|1,600')
+    expect(render(undefined)).toContain('zh-Hans|我的设备|默认配置|1,600')
+    expect(render('fr')).toContain('zh-Hans|我的设备|默认配置|1,600')
   })
 })

@@ -11,6 +11,7 @@ import { WriteBar } from '../components/app/write-bar'
 import { useDeviceStore } from '../state/device-store'
 import { useI18n, formatNumber as formatNumberFor, type MessageKey } from '../i18n'
 import { capabilityLabel } from '../lib/capability-label'
+import { mockConnectionLabel, mockDeviceModel } from '../lib/mock-labels'
 
 const DPI_PRESETS = [800, 1600, 3200, 6400]
 
@@ -137,7 +138,7 @@ export function MousePage(): React.JSX.Element {
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <StatTile label={t('demo.targetValue')} value={fmt(mouseDraft.polling)} unit="Hz" tone="accent" />
               <StatTile label={t('demo.readbackValue')} value={typeof pollingReadback === 'number' ? fmt(pollingReadback) : '—'} unit="Hz" tone="success" />
-              <StatTile label={t('demo.connection')} value={device.connection.split('·')[0]?.trim() ?? device.connection} />
+              <StatTile label={t('demo.connection')} value={mockConnectionLabel(t, device.connection).split('·')[0]?.trim() ?? mockConnectionLabel(t, device.connection)} />
             </div>
           </SectionCard>
 
@@ -162,8 +163,8 @@ export function MousePage(): React.JSX.Element {
           <SectionCard title={t('demo.deviceInfo')}>
             <div className="space-y-2.5 text-caption">
               {[
-                [t('demo.model'), device.model],
-                [t('demo.connectionShort'), device.connection],
+                [t('demo.model'), mockDeviceModel(t, device.deviceKey, device.model)],
+                [t('demo.connectionShort'), mockConnectionLabel(t, device.connection)],
                 [t('demo.status'), supportLabel],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between gap-3">

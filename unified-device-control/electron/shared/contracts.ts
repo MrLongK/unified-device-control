@@ -1,5 +1,10 @@
 import { z } from 'zod'
 
+// 隔离的 preload 世界禁用 new Function（CSP script-src 'self'）；zod 4 默认 JIT 编译 schema 会抛
+// EvalError 并吞掉事件回调。zod 在 schema 创建时捕获 JIT 开关，因此必须在本文件定义任何 schema
+// 之前关闭 JIT（main/renderer 同样受益；本文件只做一次配置，重复调用无副作用）。
+z.config({ jitless: true })
+
 /**
  * 跨进程共享契约（唯一事实源）。
  * Renderer / Preload / Main 只依赖本模块的 Zod schema 与推导类型；
@@ -903,6 +908,215 @@ export const pickedExecutableSchema = z
 
 export type PickedExecutable = z.infer<typeof pickedExecutableSchema>
 
+/* ---------------- 资源中心 / 更新 / 适配器授权（task-9 接线） ---------------- */
+
+export const resourcePermissionSchema = z.enum(['identity', 'display', 'read', 'write'])
+export type ResourcePermission = z.infer<typeof resourcePermissionSchema>
+
+export const resourceHubResourcesSchema = z
+  .object({
+    checkedAt: z.string().nullable(),
+    online: z.boolean(),
+    cached: z.boolean(),
+    indexSha256: z.string().nullable(),
+    adaptersAvailable: z.number().int().min(0),
+    error: z.string().nullable(),
+  })
+  .strict()
+
+export type ResourceHubResources = z.infer<typeof resourceHubResourcesSchema>
+
+export const updateReleaseViewSchema = z
+  .object({
+    version: z.string().min(1),
+    size: z.number().int().min(1),
+    sha256: z.string(),
+    notes: z.string(),
+    minAppVersion: z.string().min(1),
+  })
+  .strict()
+
+export type UpdateReleaseView = z.infer<typeof updateReleaseViewSchema>
+
+export const updateDownloadedViewSchema = z
+  .object({
+    version: z.string().min(1),
+    size: z.number().int().min(1),
+    sha256: z.string(),
+    downloadedAt: z.string(),
+  })
+  .strict()
+
+export type UpdateDownloadedView = z.infer<typeof updateDownloadedViewSchema>
+
+export const updateViewSchema = z
+  .object({
+    currentVersion: z.string().min(1),
+    status: z.enum(['idle', 'available', 'up-to-date', 'incompatible', 'offline', 'error']),
+    lastCheckedAt: z.string().nullable(),
+    release: updateReleaseViewSchema.nullable(),
+    downloaded: updateDownloadedViewSchema.nullable(),
+    lastOpenedAt: z.string().nullable(),
+    error: z.string().nullable(),
+  })
+  .strict()
+
+export type UpdateView = z.infer<typeof updateViewSchema>
+
+export const adapterModelViewSchema = z
+  .object({
+    modelId: z.string(),
+    displayName: z.string(),
+    vendorId: z.number().int(),
+    productId: z.number().int(),
+  })
+  .strict()
+
+export const adapterCapabilityViewSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    access: z.enum(['read-only', 'read-write']),
+  })
+  .strict()
+
+export const adapterAuthorizationViewSchema = z
+  .object({
+    adapterId: z.string().min(1),
+    name: z.string().min(1),
+    brand: z.string().min(1),
+    version: z.string().min(1),
+    status: z.enum(['authorized', 'revoked']),
+    permissions: z.array(resourcePermissionSchema),
+    authorizedAt: z.string(),
+    revokedAt: z.string().nullable(),
+    sourceUrl: z.string().nullable(),
+    manifestSha256: z.string(),
+    models: z.array(adapterModelViewSchema),
+  })
+  .strict()
+
+export type AdapterAuthorizationView = z.infer<typeof adapterAuthorizationViewSchema>
+
+export const adapterUpdateInfoSchema = z
+  .object({
+    adapterId: z.string().min(1),
+    fromVersion: z.string().min(1),
+    toVersion: z.string().min(1),
+    permissionChanged: z.boolean(),
+    addedPermissions: z.array(resourcePermissionSchema),
+    removedPermissions: z.array(resourcePermissionSchema),
+    manifestSha256: z.string(),
+  })
+  .strict()
+
+export type AdapterUpdateInfo = z.infer<typeof adapterUpdateInfoSchema>
+
+export const adapterListViewSchema = z
+  .object({
+    adapters: z.array(adapterAuthorizationViewSchema),
+    updates: z.array(adapterUpdateInfoSchema),
+  })
+  .strict()
+
+export type AdapterListView = z.infer<typeof adapterListViewSchema>
+
+export const resourceHubSnapshotSchema = z
+  .object({
+    resources: resourceHubResourcesSchema,
+    updates: updateViewSchema,
+    adapters: adapterListViewSchema,
+  })
+  .strict()
+
+export type ResourceHubSnapshot = z.infer<typeof resourceHubSnapshotSchema>
+
+export const resourceHubActionSchema = z
+  .object({
+    ok: z.boolean(),
+    message: z.string(),
+    snapshot: resourceHubSnapshotSchema,
+  })
+  .strict()
+
+export type ResourceHubAction = z.infer<typeof resourceHubActionSchema>
+
+export const adapterPreviewViewSchema = z
+  .object({
+    adapterId: z.string().min(1),
+    name: z.string().min(1),
+    brand: z.string().min(1),
+    version: z.string().min(1),
+    description: z.string(),
+    sourceUrl: z.string().nullable(),
+    driverId: z.string().min(1),
+    models: z.array(adapterModelViewSchema),
+    capabilities: z.array(adapterCapabilityViewSchema),
+    permissions: z.array(resourcePermissionSchema),
+    manifestSha256: z.string(),
+    contentSha256: z.string(),
+    size: z.number().int().min(1),
+    warnings: z.array(z.string()),
+  })
+  .strict()
+
+export type AdapterPreviewView = z.infer<typeof adapterPreviewViewSchema>
+
+export const adapterImportErrorViewSchema = z
+  .object({ code: z.string(), message: z.string() })
+  .strict()
+
+export const adapterPreviewResultSchema = z
+  .object({
+    ok: z.boolean(),
+    canceled: z.boolean(),
+    error: adapterImportErrorViewSchema.nullable(),
+    preview: adapterPreviewViewSchema.nullable(),
+  })
+  .strict()
+
+export type AdapterPreviewResult = z.infer<typeof adapterPreviewResultSchema>
+
+export const adapterConfirmInputSchema = z
+  .object({ adapterId: z.string().min(1), manifestSha256: z.string().min(1) })
+  .strict()
+
+export type AdapterConfirmInput = z.infer<typeof adapterConfirmInputSchema>
+
+export const adapterIdInputSchema = z.object({ adapterId: z.string().min(1) }).strict()
+
+export const adapterApplyInputSchema = z
+  .object({
+    adapterId: z.string().min(1),
+    version: z.string().min(1),
+    sha256: z.string().min(1),
+    confirmPermissions: z.boolean().optional(),
+  })
+  .strict()
+
+export type AdapterApplyInput = z.infer<typeof adapterApplyInputSchema>
+
+export const adapterApplyResultSchema = z
+  .object({
+    ok: z.boolean(),
+    status: z.enum(['applied', 'requires-confirmation', 'failed', 'up-to-date', 'unauthorized']),
+    message: z.string(),
+    permissionChanged: z.boolean(),
+    addedPermissions: z.array(resourcePermissionSchema),
+    removedPermissions: z.array(resourcePermissionSchema),
+    snapshot: resourceHubSnapshotSchema,
+  })
+  .strict()
+
+export type AdapterApplyResult = z.infer<typeof adapterApplyResultSchema>
+
+export const updateVersionInputSchema = z.object({ version: z.string().min(1) }).strict()
+
+export type UpdateVersionInput = z.infer<typeof updateVersionInputSchema>
+
+export const resourceChangedEventSchema = z.object({ at: z.string() }).strict()
+export type ResourceChangedEvent = z.infer<typeof resourceChangedEventSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -961,6 +1175,19 @@ export const IpcChannel = {
   settingsUpdate: 'settings:update',
   settingsChangedEvent: 'events:settings-changed',
   automationPickExecutable: 'automation:pick-executable',
+  resourceHubStatus: 'resources:status',
+  resourceHubCheck: 'resources:check',
+  resourceHubChangedEvent: 'events:resources-changed',
+  updateStatus: 'updates:status',
+  updateCheck: 'updates:check',
+  updateDownload: 'updates:download',
+  updateOpen: 'updates:open',
+  adapterList: 'adapters:list',
+  adapterPreviewImport: 'adapters:preview-import',
+  adapterConfirmImport: 'adapters:confirm-import',
+  adapterRevoke: 'adapters:revoke',
+  adapterCheckUpdates: 'adapters:check-updates',
+  adapterApplyUpdate: 'adapters:apply-update',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

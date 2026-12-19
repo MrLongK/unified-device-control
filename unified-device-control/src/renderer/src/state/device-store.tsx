@@ -7,8 +7,8 @@ import type {
   MockScenario,
   WriteAndVerifyResult,
 } from '@shared/contracts'
-import type { MessageKey } from '../i18n/core'
-import { useI18n } from '../i18n'
+import type { MessageKey, Translate } from '../i18n/core'
+import { useI18n, translateMessage } from '../i18n'
 
 export type WritePhase = 'idle' | 'pending' | 'success' | 'mismatch' | 'error'
 
@@ -81,7 +81,7 @@ function valueKey(deviceKey: string, capabilityId: CapabilityId): string {
   return `${deviceKey}|${capabilityId}`
 }
 
-function feedbackFor(results: WriteAndVerifyResult[]): WriteFeedback {
+function feedbackFor(results: WriteAndVerifyResult[], t: Translate): WriteFeedback {
   const failed = results.find((result) => result.status !== 'verified')
   if (!failed) {
     return {
@@ -91,13 +91,15 @@ function feedbackFor(results: WriteAndVerifyResult[]): WriteFeedback {
       detailText: results.map((result) => result.readbackValue !== undefined ? String(result.readbackValue) : '').join(' / '),
     }
   }
+  // 主进程返回的固定消息在渲染层映射（已知 → 当前语言；未知/技术信息 → 原文）
+  const message = translateMessage(t, failed.message)
   if (failed.status === 'mismatch') {
-    return { phase: 'mismatch', titleKey: 'demo.feedback.mismatchTitle', detailText: failed.message }
+    return { phase: 'mismatch', titleKey: 'demo.feedback.mismatchTitle', detailText: message }
   }
   return {
     phase: 'error',
     titleKey: failed.errorCode ? ERROR_KEY[failed.errorCode] ?? 'demo.feedback.writeFailed' : 'demo.feedback.writeFailed',
-    detailText: failed.message,
+    detailText: message,
   }
 }
 
@@ -215,11 +217,11 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
         await write(mouseKey, 'mouse.dpi', mouseDraft.dpi),
         await write(mouseKey, 'mouse.polling_rate', mouseDraft.polling),
       ]
-      setMouseFeedback(feedbackFor(results))
+      setMouseFeedback(feedbackFor(results, t))
     } catch (cause) {
-      setMouseFeedback({ phase: 'error', titleKey: 'demo.feedback.writeFailed', detailText: cause instanceof Error ? cause.message : String(cause) })
+      setMouseFeedback({ phase: 'error', titleKey: 'demo.feedback.writeFailed', detailText: translateMessage(t, cause instanceof Error ? cause.message : String(cause)) })
     }
-  }, [mouseKey, mouseDraft, write])
+  }, [mouseKey, mouseDraft, write, t])
 
   const applyKeyboard = useCallback(async () => {
     if (!keyboardKey) {
@@ -232,11 +234,11 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
         await write(keyboardKey, 'keyboard.actuation', keyboardDraft.actuation),
         await write(keyboardKey, 'keyboard.rapid_trigger', keyboardDraft.rapidTrigger),
       ]
-      setKeyboardFeedback(feedbackFor(results))
+      setKeyboardFeedback(feedbackFor(results, t))
     } catch (cause) {
-      setKeyboardFeedback({ phase: 'error', titleKey: 'demo.feedback.writeFailed', detailText: cause instanceof Error ? cause.message : String(cause) })
+      setKeyboardFeedback({ phase: 'error', titleKey: 'demo.feedback.writeFailed', detailText: translateMessage(t, cause instanceof Error ? cause.message : String(cause)) })
     }
-  }, [keyboardKey, keyboardDraft, write])
+  }, [keyboardKey, keyboardDraft, write, t])
 
   const setScenario = useCallback(async (next: MockScenario) => {
     if (!api) return

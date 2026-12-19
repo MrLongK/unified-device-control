@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { z } from 'zod'
 import {
   catalogChangedEventSchema,
   deviceChangedEventSchema,
@@ -32,9 +33,18 @@ import type {
   CatalogSetDeviceNameInput,
   CatalogSnapshot,
   CatalogUpdateGroupInput,
+  AdapterApplyInput,
+  AdapterApplyResult,
+  AdapterConfirmInput,
+  AdapterListView,
+  AdapterPreviewResult,
   IdentityResult,
   KeyboardLightingState,
   MockScenario,
+  ResourceChangedEvent,
+  ResourceHubAction,
+  ResourceHubSnapshot,
+  UpdateVersionInput,
   ProfileActionResult,
   ProfileBackupSettings,
   ProfileChangedEvent,
@@ -49,6 +59,12 @@ import type {
   WriteAndVerifyResult,
   WriteCapabilityInput,
 } from '../shared/contracts'
+import { parseAtEvent, parseEventPayload } from '../shared/event-parse'
+
+// preload 隔离世界禁用 new Function（CSP）；zod 4 的 JIT 会在 safeParse 时抛 EvalError 并吞掉事件。
+// 根因修复在 shared/contracts.ts（在创建任何 schema 之前设置 jitless，因为 zod 在 schema 创建时
+// 捕获该开关）；这里再断言一次，保证 preload 侧任何解析都处于 jitless 模式。
+z.config({ jitless: true })
 
 /**
  * 最小化 typed API：只暴露固定方法，不暴露 ipcRenderer、任意 channel 或 Node 对象。
@@ -77,8 +93,8 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.hubClose, { hubId }) as Promise<HubViewState>,
   onHubStateChanged: (listener: (state: HubViewState) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = hubViewStateSchema.safeParse(payload)
-      if (parsed.success) listener(parsed.data)
+      const parsed = parseEventPayload(hubViewStateSchema, payload)
+      if (parsed) listener(parsed)
     }
     ipcRenderer.on(IpcChannel.hubStateChangedEvent, handler)
     return () => {
@@ -87,8 +103,8 @@ const deviceAPI = {
   },
   onHidChanged: (listener: (event: HidChangedEvent) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = hidChangedEventSchema.safeParse(payload)
-      if (parsed.success) listener(parsed.data)
+      const parsed = parseEventPayload(hidChangedEventSchema, payload)
+      if (parsed) listener(parsed)
     }
     ipcRenderer.on(IpcChannel.hidChangedEvent, handler)
     return () => {
@@ -105,8 +121,8 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.capabilityWrite, input) as Promise<WriteAndVerifyResult>,
   onDeviceChanged: (listener: (event: DeviceChangedEvent) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = deviceChangedEventSchema.safeParse(payload)
-      if (parsed.success) listener(parsed.data)
+      const parsed = parseEventPayload(deviceChangedEventSchema, payload)
+      if (parsed) listener(parsed)
     }
     ipcRenderer.on(IpcChannel.deviceChangedEvent, handler)
     return () => {
@@ -141,8 +157,9 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.catalogUpdateSearch, patch) as Promise<CatalogActionResult>,
   onCatalogChanged: (listener: (event: CatalogChangedEvent) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = catalogChangedEventSchema.safeParse(payload)
-      if (parsed.success) listener(parsed.data)
+      // 仅含 at 的简单事件：解析异常时回退最小结构，界面仍可刷新
+      const parsed = parseEventPayload(catalogChangedEventSchema, payload) ?? parseAtEvent(payload)
+      if (parsed) listener(parsed)
     }
     ipcRenderer.on(IpcChannel.catalogChangedEvent, handler)
     return () => {
@@ -177,8 +194,8 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.profileBackupSettings, patch) as Promise<ProfileActionResult>,
   onProfileChanged: (listener: (event: ProfileChangedEvent) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = profileChangedEventSchema.safeParse(payload)
-      if (parsed.success) listener(parsed.data)
+      const parsed = parseEventPayload(profileChangedEventSchema, payload)
+      if (parsed) listener(parsed)
     }
     ipcRenderer.on(IpcChannel.profileChangedEvent, handler)
     return () => {
@@ -190,8 +207,8 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.settingsUpdate, patch) as Promise<SettingsUpdateResult>,
   onSettingsChanged: (listener: (event: SettingsChangedEvent) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
-      const parsed = settingsChangedEventSchema.safeParse(payload)
-      if (parsed.success) listener(parsed.data)
+      const parsed = parseEventPayload(settingsChangedEventSchema, payload)
+      if (parsed) listener(parsed)
     }
     ipcRenderer.on(IpcChannel.settingsChangedEvent, handler)
     return () => {
@@ -200,6 +217,43 @@ const deviceAPI = {
   },
   pickExecutable: (): Promise<PickedExecutable | null> =>
     ipcRenderer.invoke(IpcChannel.automationPickExecutable) as Promise<PickedExecutable | null>,
+  resourceHub: {
+    getStatus: (): Promise<ResourceHubSnapshot> =>
+      ipcRenderer.invoke(IpcChannel.resourceHubStatus) as Promise<ResourceHubSnapshot>,
+    check: (): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.resourceHubCheck) as Promise<ResourceHubAction>,
+    getUpdateStatus: (): Promise<ResourceHubSnapshot> =>
+      ipcRenderer.invoke(IpcChannel.updateStatus) as Promise<ResourceHubSnapshot>,
+    checkUpdates: (): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.updateCheck) as Promise<ResourceHubAction>,
+    downloadUpdate: (input: UpdateVersionInput): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.updateDownload, input) as Promise<ResourceHubAction>,
+    openInstaller: (input: UpdateVersionInput): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.updateOpen, input) as Promise<ResourceHubAction>,
+    listAdapters: (): Promise<AdapterListView> =>
+      ipcRenderer.invoke(IpcChannel.adapterList) as Promise<AdapterListView>,
+    previewImport: (): Promise<AdapterPreviewResult> =>
+      ipcRenderer.invoke(IpcChannel.adapterPreviewImport) as Promise<AdapterPreviewResult>,
+    confirmImport: (input: AdapterConfirmInput): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.adapterConfirmImport, input) as Promise<ResourceHubAction>,
+    revokeAdapter: (adapterId: string): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.adapterRevoke, { adapterId }) as Promise<ResourceHubAction>,
+    checkAdapterUpdates: (): Promise<ResourceHubAction> =>
+      ipcRenderer.invoke(IpcChannel.adapterCheckUpdates) as Promise<ResourceHubAction>,
+    applyAdapterUpdate: (input: AdapterApplyInput): Promise<AdapterApplyResult> =>
+      ipcRenderer.invoke(IpcChannel.adapterApplyUpdate, input) as Promise<AdapterApplyResult>,
+    onChanged: (listener: (event: ResourceChangedEvent) => void): (() => void) => {
+      // 仅含 at 的简单事件：最小结构校验 + 异常不逃逸（payload 由主进程构造）
+      const handler = (_event: unknown, payload: unknown): void => {
+        const parsed = parseAtEvent(payload)
+        if (parsed) listener(parsed)
+      }
+      ipcRenderer.on(IpcChannel.resourceHubChangedEvent, handler)
+      return () => {
+        ipcRenderer.removeListener(IpcChannel.resourceHubChangedEvent, handler)
+      }
+    },
+  },
   mock: {
     setScenario: (scenario: MockScenario): Promise<void> =>
       ipcRenderer.invoke(IpcChannel.mockSetScenario, scenario) as Promise<void>,

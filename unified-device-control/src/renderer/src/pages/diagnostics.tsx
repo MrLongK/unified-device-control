@@ -10,6 +10,7 @@ import { ParameterRow } from '../components/app/parameter-row'
 import { useDeviceStore } from '../state/device-store'
 import type { HidDiagnosticsSnapshot, HidDiscoverySnapshot, MockScenario } from '@shared/contracts'
 import { useI18n, type MessageKey } from '../i18n'
+import { mockDeviceModel } from '../lib/mock-labels'
 
 const SCENARIOS: { id: MockScenario; labelKey: MessageKey; hintKey: MessageKey }[] = [
   { id: 'ok', labelKey: 'diag.scenario.ok', hintKey: 'diag.scenario.okHint' },
@@ -180,7 +181,7 @@ export function DiagnosticsPage(): React.JSX.Element {
             {devices.map((device) => (
               <ParameterRow
                 key={device.deviceKey}
-                label={`${device.brand} · ${device.model}`}
+                label={`${device.brand} · ${mockDeviceModel(t, device.deviceKey, device.model)}`}
                 control={<Switch checked={device.connected} onCheckedChange={(checked) => void setDeviceConnected(device.deviceKey, checked)} />}
               />
             ))}

@@ -11,6 +11,9 @@ import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
 import { AutomationDeviceCard, AutomationGlobalCard } from '../components/app/automation-panel'
 import { useAppSettings } from '../state/settings-store'
+import { useI18n, messageKeyFromText, translateMessage, type MessageKey, type Translate } from '../i18n'
+import { capabilityLabel } from '../lib/capability-label'
+import { profileDisplayName } from '../lib/profile-labels'
 import type {
   ProfileActionResult,
   ProfileBackupEntry,
@@ -20,17 +23,17 @@ import type {
   ProfileView,
 } from '@shared/contracts'
 
-const ACTIVE_STATUS_META: Record<'pending' | 'applied' | 'failed', { label: string; tone: 'success' | 'warning' | 'danger' }> = {
-  applied: { label: '已应用', tone: 'success' },
-  pending: { label: '等待同步', tone: 'warning' },
-  failed: { label: '同步失败', tone: 'danger' },
+const ACTIVE_STATUS_META: Record<'pending' | 'applied' | 'failed', { labelKey: MessageKey; tone: 'success' | 'warning' | 'danger' }> = {
+  applied: { labelKey: 'status.applied', tone: 'success' },
+  pending: { labelKey: 'status.pending', tone: 'warning' },
+  failed: { labelKey: 'status.syncFailed', tone: 'danger' },
 }
 
-const REASON_LABEL: Record<ProfileBackupEntry['reason'], string> = {
-  change: '自动',
-  periodic: '定时',
-  manual: '手动',
-  restore: '恢复',
+const REASON_KEYS: Record<ProfileBackupEntry['reason'], MessageKey> = {
+  change: 'profiles.backupReason.change',
+  periodic: 'profiles.backupReason.periodic',
+  manual: 'profiles.backupReason.manual',
+  restore: 'profiles.backupReason.restore',
 }
 
 function valueText(device: ProfileDevice, value: number | boolean): string {
@@ -38,20 +41,19 @@ function valueText(device: ProfileDevice, value: number | boolean): string {
   return String(value)
 }
 
-function profileSummary(device: ProfileDevice, profile: ProfileView): string {
+function profileSummary(device: ProfileDevice, profile: ProfileView, t: Translate): string {
   const values = profile.values.filter((value) => value.capabilityId === device.capability.id)
-  if (values.length === 0) return '暂无参数'
-  return values.map((value) => `${device.capability.label} ${valueText(device, value.value)}`).join(' · ')
-}
-
-function formatTime(at: string): string {
-  const date = new Date(at)
-  if (Number.isNaN(date.getTime())) return at
-  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  if (values.length === 0) return t('profiles.noParams')
+  const capabilityName = capabilityLabel(t, device.capability.id, device.capability.label)
+  return values.map((value) => `${capabilityName} ${valueText(device, value.value)}`).join(' · ')
 }
 
 export function ProfilesPage(): React.JSX.Element {
+  const { t, formatDate } = useI18n()
   const api = window.deviceAPI
+  /** 备份时间：本地化短格式（月/日 时:分，24 小时制），非法值原样返回。 */
+  const formatTime = (at: string): string =>
+    formatDate(at, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
   const [snapshot, setSnapshot] = useState<ProfilesSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
@@ -75,9 +77,9 @@ export function ProfilesPage(): React.JSX.Element {
       setRetainDraft(String(next.backupSettings.retain))
       setError(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(translateMessage(t, cause instanceof Error ? cause.message : String(cause)))
     }
-  }, [api])
+  }, [api, t])
 
   useEffect(() => {
     void refresh()
@@ -100,10 +102,12 @@ export function ProfilesPage(): React.JSX.Element {
       const result = await action()
       setSnapshot(result.snapshot)
       setRetainDraft(String(result.snapshot.backupSettings.retain))
-      if (result.message !== '已取消') setNotice({ ok: result.ok, text: result.message })
+      if (messageKeyFromText(result.message)?.key !== 'message.profile.cancelled') {
+        setNotice({ ok: result.ok, text: translateMessage(t, result.message) })
+      }
       return result
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(translateMessage(t, cause instanceof Error ? cause.message : String(cause)))
       return null
     } finally {
       setBusy(false)
@@ -141,7 +145,7 @@ export function ProfilesPage(): React.JSX.Element {
     const current = snapshot?.backupSettings.retain ?? 7
     const parsed = Number(retainDraft)
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 50) {
-      setNotice({ ok: false, text: '保留份数需为 1–50 的整数' })
+      setNotice({ ok: false, text: t('profiles.retainInvalid') })
       setRetainDraft(String(current))
       return
     }
@@ -154,7 +158,7 @@ export function ProfilesPage(): React.JSX.Element {
   const visibleBackups = showAllBackups ? backups : backups.slice(0, 5)
 
   return (
-    <PageShell title="配置中心">
+    <PageShell title={t('profiles.title')}>
       {error && (
         <div className="mb-4 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-2.5 text-caption text-danger">{error}</div>
       )}
@@ -179,8 +183,8 @@ export function ProfilesPage(): React.JSX.Element {
           {snapshot === null ? (
             <div className="h-[220px] animate-pulse rounded-card border border-line bg-surface-2/60 motion-reduce:animate-none" />
           ) : devices.length === 0 ? (
-            <SectionCard title="暂无配置">
-              <p className="text-caption text-ink-3">当前设备暂不支持配置档案。</p>
+            <SectionCard title={t('profiles.noProfilesTitle')}>
+              <p className="text-caption text-ink-3">{t('profiles.unsupported')}</p>
             </SectionCard>
           ) : (
             devices.map((device) => {
@@ -192,7 +196,7 @@ export function ProfilesPage(): React.JSX.Element {
                     <div className="flex min-w-0 items-center gap-2">
                       <h2 className="truncate text-title font-semibold text-ink">{device.displayName}</h2>
                       <Badge tone={device.connected ? 'success' : 'neutral'}>
-                        {device.connected ? '已连接' : '未连接'}
+                        {device.connected ? t('status.connected') : t('status.disconnected')}
                       </Badge>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -206,7 +210,7 @@ export function ProfilesPage(): React.JSX.Element {
                         }}
                       >
                         <Upload className="size-3.5" aria-hidden />
-                        导入
+                        {t('common.import')}
                       </Button>
                       <Button
                         type="button"
@@ -218,7 +222,7 @@ export function ProfilesPage(): React.JSX.Element {
                         }}
                       >
                         <Download className="size-3.5" aria-hidden />
-                        导出
+                        {t('common.export')}
                       </Button>
                       <Button
                         type="button"
@@ -228,7 +232,7 @@ export function ProfilesPage(): React.JSX.Element {
                         onClick={() => setNameDialog({ mode: 'create', deviceKey: device.deviceKey, value: '' })}
                       >
                         <Plus className="size-3.5" aria-hidden />
-                        新建配置
+                        {t('profiles.newProfile')}
                       </Button>
                     </div>
                   </div>
@@ -241,10 +245,12 @@ export function ProfilesPage(): React.JSX.Element {
                     >
                       <span>
                         {active.status === 'failed'
-                          ? `同步失败${failure ? `：${failure}` : ''}`
+                          ? failure
+                            ? t('profiles.syncFailedWithReason', { reason: translateMessage(t, failure) })
+                            : t('status.syncFailed')
                           : device.connected
-                            ? '等待同步'
-                            : '等待设备连接'}
+                            ? t('profiles.waitingSync')
+                            : t('profiles.waitingConnection')}
                       </span>
                       {device.connected && (
                         <Button
@@ -256,7 +262,7 @@ export function ProfilesPage(): React.JSX.Element {
                             void run(() => api.syncProfile(device.deviceKey))
                           }}
                         >
-                          重试同步
+                          {t('profiles.retrySync')}
                         </Button>
                       )}
                     </div>
@@ -270,21 +276,21 @@ export function ProfilesPage(): React.JSX.Element {
                     {device.profiles.map((profile) => (
                       <SectionCard
                         key={profile.id}
-                        title={profile.name}
-                        description={profileSummary(device, profile)}
+                        title={profileDisplayName(t, profile.name)}
+                        description={profileSummary(device, profile, t)}
                         action={
                           <div className="flex shrink-0 items-center gap-1">
                             {profile.isActive ? (
                               <>
-                                <Badge tone="success">当前</Badge>
+                                <Badge tone="success">{t('profiles.current')}</Badge>
                                 {profile.status !== 'local-only' && (
                                   <Badge tone={ACTIVE_STATUS_META[profile.status].tone}>
-                                    {ACTIVE_STATUS_META[profile.status].label}
+                                    {t(ACTIVE_STATUS_META[profile.status].labelKey)}
                                   </Badge>
                                 )}
                               </>
                             ) : (
-                              profile.isDefault && <Badge tone="outline">默认</Badge>
+                              profile.isDefault && <Badge tone="outline">{t('profiles.default')}</Badge>
                             )}
                           </div>
                         }
@@ -300,7 +306,7 @@ export function ProfilesPage(): React.JSX.Element {
                                 void run(() => api.activateProfile(device.deviceKey, profile.id))
                               }}
                             >
-                              应用
+                              {t('profiles.apply')}
                             </Button>
                           )}
                           {!profile.isDefault && (
@@ -313,12 +319,12 @@ export function ProfilesPage(): React.JSX.Element {
                                 void run(() => api.setDefaultProfile(device.deviceKey, profile.id))
                               }}
                             >
-                              设为默认
+                              {t('profiles.setDefault')}
                             </Button>
                           )}
                           <IconButton
-                            aria-label="复制配置"
-                            title="复制配置"
+                            aria-label={t('profiles.copyProfile')}
+                            title={t('profiles.copyProfile')}
                             disabled={busy}
                             onClick={() => {
                               void run(() => api.duplicateProfile(device.deviceKey, profile.id))
@@ -327,23 +333,23 @@ export function ProfilesPage(): React.JSX.Element {
                             <Copy className="size-4" />
                           </IconButton>
                           <IconButton
-                            aria-label="重命名配置"
-                            title="重命名配置"
+                            aria-label={t('profiles.renameProfile')}
+                            title={t('profiles.renameProfile')}
                             disabled={busy}
                             onClick={() =>
                               setNameDialog({
                                 mode: 'rename',
                                 deviceKey: device.deviceKey,
                                 profileId: profile.id,
-                                value: profile.name,
+                                value: profileDisplayName(t, profile.name),
                               })
                             }
                           >
                             <Pencil className="size-4" />
                           </IconButton>
                           <IconButton
-                            aria-label="删除配置"
-                            title="删除配置"
+                            aria-label={t('profiles.deleteProfile')}
+                            title={t('profiles.deleteProfile')}
                             tone="danger"
                             disabled={busy || device.profiles.length <= 1}
                             onClick={() => setDeleteTarget({ deviceKey: device.deviceKey, profile })}
@@ -361,11 +367,11 @@ export function ProfilesPage(): React.JSX.Element {
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-3">
-          <SectionCard title="备份" action={<Badge tone="outline">{backups.length}</Badge>}>
+          <SectionCard title={t('profiles.backupsTitle')} action={<Badge tone="outline">{backups.length}</Badge>}>
             {backupSettings && (
               <>
                 <div className="flex items-center justify-between gap-3 py-2">
-                  <span className="text-caption text-ink-2">更改时备份</span>
+                  <span className="text-caption text-ink-2">{t('profiles.backupOnChange')}</span>
                   <Switch
                     checked={backupSettings.onChange}
                     onCheckedChange={(checked) => {
@@ -374,7 +380,7 @@ export function ProfilesPage(): React.JSX.Element {
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2">
-                  <span className="text-caption text-ink-2">定时备份</span>
+                  <span className="text-caption text-ink-2">{t('profiles.backupPeriodic')}</span>
                   <Switch
                     checked={backupSettings.periodic}
                     onCheckedChange={(checked) => {
@@ -384,7 +390,7 @@ export function ProfilesPage(): React.JSX.Element {
                 </div>
                 {backupSettings.periodic && (
                   <div className="py-2">
-                    <p className="text-caption text-ink-2">备份间隔</p>
+                    <p className="text-caption text-ink-2">{t('profiles.backupInterval')}</p>
                     <Tabs
                       value={String(backupSettings.intervalMinutes)}
                       onValueChange={(value) => {
@@ -392,20 +398,20 @@ export function ProfilesPage(): React.JSX.Element {
                       }}
                     >
                       <Segmented className="mt-2">
-                        <SegmentedItem value="15">15 分钟</SegmentedItem>
-                        <SegmentedItem value="30">30 分钟</SegmentedItem>
-                        <SegmentedItem value="60">60 分钟</SegmentedItem>
+                        <SegmentedItem value="15">{t('profiles.minutes', { count: 15 })}</SegmentedItem>
+                        <SegmentedItem value="30">{t('profiles.minutes', { count: 30 })}</SegmentedItem>
+                        <SegmentedItem value="60">{t('profiles.minutes', { count: 60 })}</SegmentedItem>
                       </Segmented>
                     </Tabs>
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2 py-2">
-                  <span className="text-caption text-ink-2">保留份数</span>
+                  <span className="text-caption text-ink-2">{t('profiles.retain')}</span>
                   <div className="flex items-center gap-1.5">
                     <Input
                       className="tabular h-[30px] w-[56px] text-right"
                       inputMode="numeric"
-                      aria-label="保留份数"
+                      aria-label={t('profiles.retain')}
                       value={retainDraft}
                       onChange={(event) => setRetainDraft(event.target.value)}
                       onKeyDown={(event) => {
@@ -424,22 +430,22 @@ export function ProfilesPage(): React.JSX.Element {
                         void commitRetain()
                       }}
                     >
-                      保存
+                      {t('common.save')}
                     </Button>
                   </div>
                 </div>
               </>
             )}
             <div className="mt-2 border-t border-line/70 pt-3">
-              <p className="text-[11px] text-ink-3">最近备份</p>
+              <p className="text-[11px] text-ink-3">{t('profiles.recentBackups')}</p>
               {backups.length === 0 ? (
-                <p className="mt-2 text-caption text-ink-3">暂无备份</p>
+                <p className="mt-2 text-caption text-ink-3">{t('profiles.noBackups')}</p>
               ) : (
                 <ul className="mt-2 space-y-1">
                   {visibleBackups.map((backup) => (
                     <li key={backup.id} className="flex items-center justify-between gap-2 text-caption">
                       <span className="min-w-0 truncate text-ink-2">
-                        {formatTime(backup.at)} · {REASON_LABEL[backup.reason]}
+                        {formatTime(backup.at)} · {t(REASON_KEYS[backup.reason])}
                       </span>
                       <Button
                         type="button"
@@ -448,7 +454,7 @@ export function ProfilesPage(): React.JSX.Element {
                         disabled={busy}
                         onClick={() => setRestoreTarget(backup)}
                       >
-                        恢复
+                        {t('profiles.restore')}
                       </Button>
                     </li>
                   ))}
@@ -462,7 +468,7 @@ export function ProfilesPage(): React.JSX.Element {
                     variant="ghost"
                     onClick={() => setShowAllBackups((current) => !current)}
                   >
-                    {showAllBackups ? '收起' : `展开全部（${backups.length}）`}
+                    {showAllBackups ? t('profiles.collapseAll') : t('profiles.expandAll', { count: backups.length })}
                   </Button>
                 </div>
               )}
@@ -473,15 +479,15 @@ export function ProfilesPage(): React.JSX.Element {
 
       <Dialog open={nameDialog !== null} onOpenChange={(open) => !open && setNameDialog(null)}>
         <DialogContent>
-          <DialogTitle>{nameDialog?.mode === 'rename' ? '重命名配置' : '新建配置'}</DialogTitle>
+          <DialogTitle>{nameDialog?.mode === 'rename' ? t('profiles.renameDialogTitle') : t('profiles.newDialogTitle')}</DialogTitle>
           <DialogDescription>
-            {nameDialog?.mode === 'rename' ? '输入新的配置名称' : '将复制当前配置的参数'}
+            {nameDialog?.mode === 'rename' ? t('profiles.renameDialogDesc') : t('profiles.newDialogDesc')}
           </DialogDescription>
           <Input
             className="mt-4"
             autoFocus
             maxLength={24}
-            placeholder="配置名称"
+            placeholder={t('profiles.namePlaceholder')}
             value={nameDialog?.value ?? ''}
             onChange={(event) =>
               setNameDialog((current) => (current ? { ...current, value: event.target.value } : current))
@@ -495,7 +501,7 @@ export function ProfilesPage(): React.JSX.Element {
           />
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setNameDialog(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button
               type="button"
@@ -506,7 +512,7 @@ export function ProfilesPage(): React.JSX.Element {
                 void submitName()
               }}
             >
-              确定
+              {t('common.confirm')}
             </Button>
           </div>
         </DialogContent>
@@ -514,16 +520,16 @@ export function ProfilesPage(): React.JSX.Element {
 
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent>
-          <DialogTitle>删除配置</DialogTitle>
+          <DialogTitle>{t('profiles.deleteDialogTitle')}</DialogTitle>
           <DialogDescription>
-            删除「{deleteTarget?.profile.name}」？当前配置会先自动备份。
+            {t('profiles.deleteDialogDesc', { name: deleteTarget ? profileDisplayName(t, deleteTarget.profile.name) : '' })}
           </DialogDescription>
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setDeleteTarget(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button type="button" size="sm" variant="danger" disabled={busy} onClick={() => { void confirmDelete() }}>
-              删除
+              {t('common.delete')}
             </Button>
           </div>
         </DialogContent>
@@ -531,16 +537,16 @@ export function ProfilesPage(): React.JSX.Element {
 
       <Dialog open={restoreTarget !== null} onOpenChange={(open) => !open && setRestoreTarget(null)}>
         <DialogContent>
-          <DialogTitle>恢复备份</DialogTitle>
+          <DialogTitle>{t('profiles.restoreDialogTitle')}</DialogTitle>
           <DialogDescription>
-            将恢复到 {restoreTarget ? formatTime(restoreTarget.at) : ''} 的配置（{restoreTarget?.profileCount ?? 0} 个配置档案）；当前配置会先自动备份。
+            {t('profiles.restoreDialogDesc', { time: restoreTarget ? formatTime(restoreTarget.at) : '', count: restoreTarget?.profileCount ?? 0 })}
           </DialogDescription>
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setRestoreTarget(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => { void confirmRestore() }}>
-              恢复
+              {t('profiles.restore')}
             </Button>
           </div>
         </DialogContent>

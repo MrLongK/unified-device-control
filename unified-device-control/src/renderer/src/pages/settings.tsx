@@ -4,6 +4,8 @@ import { Segmented, SegmentedItem, Tabs } from '../components/ui/tabs'
 import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
 import { ParameterRow } from '../components/app/parameter-row'
+import { ResourcePanel } from '../components/app/resource-panel'
+import { AdapterPanel } from '../components/app/adapter-panel'
 import { useTheme, type ThemeMode } from '../design-system/theme'
 import { useHubStore } from '../state/hub-store'
 import { useAppSettings } from '../state/settings-store'
@@ -132,6 +134,10 @@ export function SettingsPage(): React.JSX.Element {
               }
             />
           </SectionCard>
+
+          <ResourcePanel />
+
+          <AdapterPanel />
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-4">

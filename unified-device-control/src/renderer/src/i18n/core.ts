@@ -157,6 +157,11 @@ const MESSAGE_TEXT_TO_KEY: Record<string, MessageKey> = {
   '颜色格式不合法': 'message.catalog.colorInvalid',
   '分组图标不合法': 'message.catalog.iconInvalid',
   '分组不存在': 'message.catalog.groupNotFound',
+  // 能力写入 / 设备与演示页（能力服务、Mock 传输层）固定消息
+  '写入成功，回读值与目标值一致': 'message.device.writeVerified',
+  '该能力为只读或未验证，禁止写入': 'message.device.notWritable',
+  '该能力尚无验证证据，禁止写入': 'message.device.notVerifiedWrite',
+  '设备在超时时间内未响应': 'message.device.timeout',
 }
 
 /** 带数字参数的固定消息模式（主进程以模板拼出中文原文）。 */
@@ -180,6 +185,26 @@ const MESSAGE_PATTERNS: { pattern: RegExp; key: MessageKey; vars: (match: RegExp
     pattern: /^配置名称不能超过 (\d+) 个字符$/,
     key: 'message.profile.nameTooLong',
     vars: (m) => ({ max: Number(m[1]) }),
+  },
+  {
+    pattern: /^回读不一致：目标 (.+)，回读 (.+)$/,
+    key: 'message.device.mismatch',
+    vars: (m) => ({ target: m[1] ?? '', readback: m[2] ?? '' }),
+  },
+  {
+    pattern: /^设备不存在:\s*(.+)$/,
+    key: 'message.device.notFound',
+    vars: (m) => ({ device: m[1] ?? '' }),
+  },
+  {
+    pattern: /^设备未连接:\s*(.+)$/,
+    key: 'message.device.notConnected',
+    vars: (m) => ({ device: m[1] ?? '' }),
+  },
+  {
+    pattern: /^能力不存在:\s*(.+)$/,
+    key: 'message.device.capabilityMissing',
+    vars: (m) => ({ capability: m[1] ?? '' }),
   },
 ]
 

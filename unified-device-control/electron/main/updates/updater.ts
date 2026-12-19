@@ -144,7 +144,7 @@ export interface UpdateState {
 
 export type UpdateCheckResult =
   | { status: 'available'; currentVersion: string; release: LatestRelease; checkedAt: string; offline: false }
-  | { status: 'up-to-date'; currentVersion: string; release: LatestRelease; checkedAt: string; offline: false }
+  | { status: 'up-to-date'; currentVersion: string; release?: LatestRelease; checkedAt: string; offline: false }
   | { status: 'incompatible'; currentVersion: string; release: LatestRelease; checkedAt: string; offline: false }
   | { status: 'offline'; currentVersion: string; checkedAt: string; error: string; cachedAvailable?: LatestRelease }
   | { status: 'error'; currentVersion: string; checkedAt: string; error: string }
@@ -330,6 +330,15 @@ export class Updater {
       }
       const response = await this.fetchWithTimeout(url, MAX_LATEST_BYTES, this.checkTimeoutMs)
       if (!response.ok) {
+        // 尚未发布 latest.json（404）：视为暂无更新，不当作检查失败
+        if (response.status === 404) {
+          state.lastCheckedAt = checkedAt
+          state.lastCheckStatus = 'up-to-date'
+          delete state.lastAvailable
+          delete state.lastError
+          this.saveState(state)
+          return { status: 'up-to-date', currentVersion, checkedAt, offline: false }
+        }
         const status: UpdateCheckStatus = response.offline === true ? 'offline' : 'error'
         state.lastCheckedAt = checkedAt
         state.lastCheckStatus = status

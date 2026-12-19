@@ -13,7 +13,7 @@
 ## 结构
 
 ```
-electron/main/        主进程：IPC、只读诊断、窗口控制、截图模式
+electron/main/        主进程：IPC、只读诊断、窗口控制、截图模式、原厂 Hub（注册表/隔离 Session/控制器/探测）
 electron/preload/     最小 typed API（window.deviceAPI）
 electron/shared/      Zod 契约与 IPC 信道
 src/renderer/src/
@@ -35,6 +35,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 pnpm smoke                 # Electron 启动自检
 pnpm hid:enum-node         # Node 运行时只读枚举
 pnpm hid:enum-electron     # Electron 运行时只读枚举
+pnpm hub:probe             # S7-B 官方 Hub 实测探测（ATK；产物写入 ../tools/hub-probe）
 pnpm capture               # 截图到 docs/screenshots（1280×800 全页）
 electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
 ```
@@ -63,13 +64,15 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 4. electron 二进制从 npmmirror 镜像下载（GitHub 直连本机不可用）。
 5. 无 MSVC：node-hid 3.x 使用 N-API 预编译产物；源码编译原生模块需先装构建工具。
 6. 本地 Git：`E:\Pro\Git\cmd\git.exe`（PortableGit 2.56.1.windows.2，sha256 与官方 release 一致）。
+7. **直接启动 `electron.exe` 必须用绝对路径**：本机 Windows 11 build 26300 上以相对路径启动会在 `app.whenReady()` 前以 `0x80000003`（退出码 `-2147483645`）崩溃；`pnpm` 脚本内部解析为绝对路径，手工调用请用绝对路径。
+8. 本机 `webContents.debugger` 的 CDP `Network.enable` 会挂起；`--hub-probe` 的网络观测改用 `session.webRequest`。
 
 ## 安全边界
 
 - 只枚举，不打开接口，不发送 Feature/Output Report，不做探测性写入。
 - 未验证型号不进入写入路径；写入后必须回读确认。
 - Renderer 只能通过 `window.deviceAPI` 固定方法通信，契约由 Zod(strict) 校验；Renderer 禁止 import electron/node-hid/Node API（ESLint 强制）。
-- 官方 Hub 为隔离回退链路，S8 前仅展示入口，不加载远程页面。
+- 官方 Hub 使用独立内存 Session + 独立 WebContentsView（无 preload/Node/私有 IPC）；WebHID 仅对白名单来源 `https://hub.atk.pro` 与 VID `0x373B` 放行，离开来源的导航阻断并回退系统浏览器；未通过内嵌验证（`embed.state=fallback-only`）时只使用系统浏览器外部打开。
 ## 阶段进度
 
 | 阶段 | 状态 |
@@ -81,4 +84,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S4 真实 HID 只读发现 | 完成（23 接口 → 6 设备，4s 轮询差集） |
 | S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |
 | S6 真实设备协议研究 | **暂停主线**（保留代码/测试/证据，`writeAllowed=false` 不变；见 `docs/s6-evidence/FROZEN.md`） |
-| S7 统一入口 + 原厂 Hub | 进行中（Hub 验证 / 界面调整 / 注册表 / 回归） |
+| S7 统一入口 + 原厂 Hub | 进行中（S7-B · P1 验证完成：`embed.state=verified`，见 `docs/S7-HUB-VERIFY.md`；待进入 P2） |

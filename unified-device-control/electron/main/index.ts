@@ -14,6 +14,7 @@ import { IdentityService } from './identity/service'
 import { CompxMouseAdapter } from './adapters/atk/compx-mouse-adapter'
 import { CompxMouseHidTransport } from './adapters/atk/compx-mouse-transport'
 import { COMPX_REPORT_RATE_OPTIONS, reportRateToCode } from './adapters/atk/compx-mouse-protocol'
+import { runHubProbe } from './hub/probe'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -24,6 +25,7 @@ const isS6MouseProbeMode = process.argv.includes('--s6-mouse-probe')
 const s6MouseVerifyArg = process.argv.find((item) => item.startsWith('--s6-mouse-verify='))
 const isS6MouseVerifyMode = s6MouseVerifyArg !== undefined
 const isConfirmWrite = process.argv.includes('--confirm-write')
+const isHubProbeMode = process.argv.includes('--hub-probe')
 let activeHid: HidWatcher | null = null
 
 function readArg(name: string): string | undefined {
@@ -238,6 +240,24 @@ async function runS6MouseVerifyMode(): Promise<void> {
   app.quit()
 }
 
+async function runHubProbeMode(): Promise<void> {
+  const outArg = readArg('hub-probe-out')
+  const waitArg = readArg('hub-probe-wait-ms')
+  const outDir = outArg ?? join(app.getAppPath(), '..', 'tools', 'hub-probe')
+  const waitMs = waitArg !== undefined ? Number(waitArg) : undefined
+  try {
+    const result = await runHubProbe({
+      outDir,
+      ...(waitMs !== undefined && Number.isFinite(waitMs) && waitMs >= 0 ? { waitMs } : {}),
+    })
+    process.stdout.write(`HUB_PROBE_SAVED=${result.summaryPath}\nHUB_PROBE_RESULT=${JSON.stringify(result.compact, null, 2)}\n`)
+  } catch (error) {
+    process.stdout.write(`HUB_PROBE_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    process.exitCode = 2
+  }
+  app.quit()
+}
+
 async function runCaptureMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
@@ -303,6 +323,10 @@ void app.whenReady().then(async () => {
     await runS6MouseVerifyMode()
     return
   }
+  if (isHubProbeMode) {
+    await runHubProbeMode()
+    return
+  }
   if (isCaptureMode) {
     await runCaptureMode()
     return
@@ -323,5 +347,5 @@ void app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   activeHid?.stop()
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform !== 'darwin' && !isHubProbeMode) app.quit()
 })

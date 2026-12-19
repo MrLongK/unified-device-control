@@ -23,6 +23,7 @@
     "identity:map": "electron . --identity-map",
     "s6:mouse-probe": "electron . --s6-mouse-probe",
     "smoke": "electron . --smoke",
+    "hub:probe": "electron . --hub-probe",
     "capture": "electron . --capture"
   },
   "dependencies": {

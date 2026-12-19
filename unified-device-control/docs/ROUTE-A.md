@@ -65,3 +65,4 @@ KM Hub 负责：
 ## 7. 进度记录
 
 - 2026-12-19：P0 完成（本文档 + 冻结说明 + STATUS/README 更新）。
+- 2026-12-19：S7-B（P1）实测完成：ATK HUB 3.2.37 在隔离 WebContentsView + 独立 Session 中加载成功（默认/网页 UA），WebHID 可用并枚举 4 个 ATK 设备，`embed.state=verified`；证据与未确认项见 `docs/S7-HUB-VERIFY.md`。

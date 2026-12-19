@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S6 进行中**（S0–S5 已完成；S6 协议层 E1/E2 已解出，E3/E4 待鼠标上线） |
-| 更新时间 | 2026-12-16 |
-| 阶段结论 | S6 不再阻塞于“无协议证据”：已从 ATK HUB 3.2.35 静态 bundle + USBPcap 抓包解出 COMPX 鼠标协议与 RS7 键盘灯光/回报率协议，并实现鼠标协议编解码与固定测试向量；E3/E4 被无线鼠标休眠/离线阻塞 |
-| 下一阶段 | 鼠标唤醒/上线后执行 `s6:mouse-probe` 与受控 `--s6-mouse-verify=<hz> --confirm-write` 完成 E3/E4；之后回归 S6 门禁再进入 S7 |
+| 当前阶段 | **S7-B（P1）原厂 Hub 验证完成** · 路线 A「统一入口 + 原厂 Hub」；S0–S5 保留，S6 冻结保留 |
+| 更新时间 | 2026-12-19 |
+| 阶段结论 | ATK HUB 网页版 3.2.37 在 KM Hub 独立隔离 WebContentsView + 独立 Session 中实测加载成功（默认 UA / 网页 UA，HTTP 200）；WebHID 可用，`getDevices()` 返回 4 个 ATK 设备；`embed.state=verified`（`docs/S7-HUB-VERIFY.md`）。真实控制交互、HID 报文级写入与本地服务依赖未验证 |
+| 下一阶段 | 待确认进入 S7-C（P2）：首页/设备库/官方 Hub 页接入真实注册表与入口（typed IPC + 隔离窗口控制） |
 
 ## 各阶段实测结果
 
@@ -141,3 +141,16 @@
 | 真实设备写入 | 停止写入实验；本产品未向真实设备发送任何写入命令 |
 | 新主线 | S7：原厂 Hub 验证 → 界面调整 → Hub 注册表 → 回归验收（见 `docs/ROUTE-A.md`） |
 | 边界 | Renderer 不直连 Node/HID；Hub 独立会话最小权限；官方来源核验；外部浏览器回退 |
+
+## S7-B 原厂 Hub 验证（P1，2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | `electron/main/hub/{registry,session,controller,probe}.ts`、`--hub-probe` / `pnpm hub:probe`、`docs/S7-HUB-VERIFY.md` |
+| 结论 | `embed.state = verified`（ATK HUB `https://hub.atk.pro/`，静态资产版本 3.2.37） |
+| 实测 | 默认 UA 与模拟网页 UA 均加载成功（HTTP 200、标题 ATK HUB）；`navigator.hid` 可用；`getDevices()` 返回 4 个 ATK 设备（0x101B ATK Mouse 8K Dongle×1、0x1044 ATK RS7 RGB×2、0x120C ATK Horizon×1）；页面显示 ATK Horizon / ATK RS7 卡片；截图 1424×881；控制台 0 error/1 warning；网络 87 请求、0 WebSocket、0 本地请求；加载失败/崩溃 0 |
+| 静态过滤器 | `useDevice-Bb8fueP-.js` 含 RS7 过滤器（vendorId 14139 / productId 4164 / usagePage 65376 / usage 97）；`filter-WLBxHWcC.js` 含 8K Dongle 接收器登记（productId 4123 / usagePage 65284 / usage 2 / receiver:true） |
+| 未确认 | 烈空 Z1 的 8K 接收器型号支持（页面无对应卡片，仍 `unconfirmed`）；本地服务是否影响控制交互（加载与枚举不依赖）；官方页面自动 `open` 3 个设备，HID 报文级写入未抓包；真实控制交互未执行 |
+| 边界 | 本产品 HID 写入 0；`writeAllowed=false` 未改；S6 冻结未动；探针不调用 `requestDevice`、不点击页面 |
+| 门禁 | `typecheck` / `lint` / `build` 通过；`pnpm test` 51/51 |
+| 下一步 | 待确认进入 S7-C（P2） |

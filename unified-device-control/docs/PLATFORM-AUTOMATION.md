@@ -12,7 +12,7 @@
 | `electron/main/automation/profile-automation.ts` | 自动切换纯状态机：应用关联匹配、桌面默认、退出策略（desktop/keep/restore）、手动覆盖、多设备、失败回退重试 |
 | `electron/main/automation/controller.ts` | 运行控制器：轮询前台 → 状态机决策 → 应用配置回调；手动切换通知；失败回退重试 |
 | `electron/main/platform/auto-start.ts` | 开机自启动封装：`buildLoginItemSettings` + `AutoStartController`（注入 Electron app 或伪实现，不直接 import electron） |
-| `tests/foreground.test.ts` | 前台解析/归一化/参数/检测器（假 runner）5 项 |
+| `tests/foreground.test.ts` | 前台解析/归一化/参数/检测器（假 runner）8 项 |
 | `tests/profile-automation.test.ts` | 归一化与匹配、状态机各项规则 13 项 |
 | `tests/automation-controller.test.ts` | 控制器轮询/应用/失败重试/手动/定时器 5 项 |
 | `tests/app-settings-store.test.ts` | 设置默认值/更新/持久化/订阅/损坏回退 7 项 |
@@ -190,7 +190,7 @@ const controller = new AutomationController({
 
 | 项 | 结果 |
 | --- | --- |
-| 新增单测 | **39/39 通过**：foreground 5、profile-automation 13、automation-controller 5、app-settings-store 7、auto-start 6（`vitest run` 上述 5 个文件） |
+| 新增单测 | **39/39 通过**：foreground 8、profile-automation 13、automation-controller 5、app-settings-store 7、auto-start 6（`vitest run` 上述 5 个文件） |
 | 前台检测实测 | 模块 `createForegroundDetector().detect()` 在 PowerShell 下检出当前前台（`msedge` / `KM Hub` 两种样本），耗时 269ms；固定脚本参数经单测校验可解码为 UTF-16LE 源 |
 | 类型/静态检查（本模块范围） | `tsc --noEmit` 与 `eslint` 对本任务新增模块/测试无报错 |
 | 共享门禁 | 全仓 `pnpm typecheck` / `pnpm test` 当时仍受 `tests/catalog-store.test.ts`（D1 波次进行中）失败影响；`pnpm lint` 仅本模块 `prefer-promise-reject-errors` 一处（已修复）；未修改其它 agent 文件 |

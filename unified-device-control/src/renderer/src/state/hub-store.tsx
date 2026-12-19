@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import type { DeviceShowcaseItem, HidDeviceSummary, HubEntry, HubViewState, IdentityResult } from '@shared/contracts'
 
 interface HubStoreValue {
@@ -7,6 +7,7 @@ interface HubStoreValue {
   identities: IdentityResult[]
   discoveryDevices: Record<string, HidDeviceSummary>
   showcase: DeviceShowcaseItem[]
+  activeDeviceKey: string | null
   loading: boolean
   error: string | null
   actionError: string | null
@@ -16,6 +17,7 @@ interface HubStoreValue {
   openHub: (hubId: string) => Promise<void>
   openHubExternal: (hubId: string) => Promise<void>
   closeHub: (hubId: string) => Promise<void>
+  setActiveDeviceKey: (key: string) => void
 }
 
 const HubStoreContext = createContext<HubStoreValue | null>(null)
@@ -30,6 +32,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
   const [identities, setIdentities] = useState<IdentityResult[]>([])
   const [discoveryDevices, setDiscoveryDevices] = useState<Record<string, HidDeviceSummary>>({})
   const [showcase, setShowcase] = useState<DeviceShowcaseItem[]>([])
+  const [activeDeviceKey, setActiveDeviceKeyState] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -84,6 +87,9 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
 
   useEffect(() => {
     void refresh()
+  }, [refresh])
+
+  useLayoutEffect(() => {
     if (!api) return
     const offHubState = api.onHubStateChanged((state) => setHubState(state))
     const offHid = api.onHidChanged(() => {
@@ -93,7 +99,17 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       offHubState()
       offHid()
     }
-  }, [api, refresh, refreshIdentity])
+  }, [api, refreshIdentity])
+
+  useEffect(() => {
+    const devices = showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard')
+    if (devices.length === 0) return
+    setActiveDeviceKeyState((current) => {
+      if (current && devices.some((item) => item.key === current)) return current
+      const connected = devices.find((item) => item.connection === 'connected')
+      return (connected ?? devices[0])?.key ?? null
+    })
+  }, [showcase])
 
   const runHubAction = useCallback(
     async (action: 'open' | 'external' | 'close', hubId: string): Promise<void> => {
@@ -107,7 +123,36 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
             : action === 'external'
               ? await api.openHubExternal(hubId)
               : await api.closeHub(hubId)
-        setHubState(next)
+        setHubState((current) => {
+          const currentAt = current ? Date.parse(current.at) : 0
+          const nextAt = Date.parse(next.at)
+          return current && currentAt > nextAt ? current : next
+        })
+        if (action === 'open' && next.phase === 'loading' && next.hubId) {
+          const openedHubId = next.hubId
+          let attempts = 0
+          const timer = window.setInterval(() => {
+            attempts += 1
+            void api
+              .getHubState()
+              .then((latest) => {
+                if (latest.hubId !== openedHubId) {
+                  window.clearInterval(timer)
+                  return
+                }
+                if (latest.phase !== 'loading') {
+                  window.clearInterval(timer)
+                  setHubState((current) => {
+                    const currentAt = current ? Date.parse(current.at) : 0
+                    const latestAt = Date.parse(latest.at)
+                    return current && currentAt > latestAt ? current : latest
+                  })
+                }
+              })
+              .catch(() => window.clearInterval(timer))
+            if (attempts >= 40) window.clearInterval(timer)
+          }, 500)
+        }
       } catch (cause) {
         setActionError(messageOf(cause))
       } finally {
@@ -123,6 +168,9 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     [runHubAction],
   )
   const closeHub = useCallback((hubId: string): Promise<void> => runHubAction('close', hubId), [runHubAction])
+  const setActiveDeviceKey = useCallback((key: string): void => {
+    setActiveDeviceKeyState(key)
+  }, [])
 
   const value = useMemo<HubStoreValue>(
     () => ({
@@ -131,6 +179,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       identities,
       discoveryDevices,
       showcase,
+      activeDeviceKey,
       loading,
       error,
       actionError,
@@ -140,6 +189,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       openHub,
       openHubExternal,
       closeHub,
+      setActiveDeviceKey,
     }),
     [
       hubs,
@@ -147,6 +197,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       identities,
       discoveryDevices,
       showcase,
+      activeDeviceKey,
       loading,
       error,
       actionError,
@@ -156,6 +207,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       openHub,
       openHubExternal,
       closeHub,
+      setActiveDeviceKey,
     ],
   )
 

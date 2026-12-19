@@ -10,6 +10,7 @@ import { TooltipProvider } from './components/ui/tooltip'
 
 const params = new URLSearchParams(window.location.search)
 const isCapture = params.get('capture') === '1'
+const isSmoke = params.get('smoke') === '1'
 if (isCapture) document.documentElement.classList.add('capture')
 const themeParam = params.get('theme')
 const forcedTheme = themeParam === 'light' || themeParam === 'dark' ? (themeParam as ThemeMode) : undefined
@@ -24,7 +25,7 @@ createRoot(container).render(
         <TooltipProvider delayDuration={160}>
           <DeviceStoreProvider>
             <HubStoreProvider>
-              <App capture={isCapture} initialRoute={params.get('route')} />
+              <App capture={isCapture || isSmoke} initialRoute={params.get('route')} />
             </HubStoreProvider>
           </DeviceStoreProvider>
         </TooltipProvider>

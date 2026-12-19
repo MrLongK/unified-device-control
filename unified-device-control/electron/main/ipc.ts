@@ -7,6 +7,7 @@ import {
   hubCommandInputSchema,
   hubEntrySchema,
   hubViewStateSchema,
+  hubViewportInputSchema,
   identitySelectInputSchema,
   IpcChannel,
   mockScenarioSchema,
@@ -163,5 +164,11 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     findRegisteredHub(hubId)
     dependencies.hub.close(hubId)
     return hubViewStateSchema.parse(dependencies.hub.getState())
+  })
+
+  ipcMain.handle(IpcChannel.hubViewport, (_event, raw: unknown) => {
+    const { hubId, bounds } = hubViewportInputSchema.parse(raw)
+    findRegisteredHub(hubId)
+    dependencies.hub.setViewport(hubId, bounds)
   })
 }

@@ -1,4 +1,6 @@
-import { BaseWindow, WebContentsView, shell } from 'electron'
+import { WebContentsView, shell } from 'electron'
+import type { BrowserWindow } from 'electron'
+import type { HubViewportBounds } from '../../shared/contracts'
 import type { HubEmbedState, OfficialHubEntry } from './registry'
 import { attachHubGuards, createHubSession, hubPolicyFor, isAllowedHubUrl } from './session'
 
@@ -23,12 +25,14 @@ export interface HubControllerOptions {
 }
 
 interface OpenView {
-  window: BaseWindow
+  hub: OfficialHubEntry
+  window: BrowserWindow
   view: WebContentsView
 }
 
 /**
- * 路线 A：每个官方 Hub 一个独立 BaseWindow + WebContentsView + 独立 Session。
+ * 路线 A：每个官方 Hub 使用独立内存 Session + WebContentsView，并嵌入 KM Hub 主窗口工作区
+ * （通过 Renderer 量测的工作区 bounds 定位，不在独立窗口打开）。
  * - 无 preload、无 Node integration、无私有 IPC；
  * - 仅在 embed.state === 'verified' 时内嵌；
  * - 任何加载失败/进程退出/离开白名单/未验证状态都回退到系统浏览器，并广播状态。
@@ -38,6 +42,8 @@ export class HubController {
   private readonly now: () => string
   private readonly listeners = new Set<HubStateListener>()
   private readonly views = new Map<string, OpenView>()
+  private hostWindow: BrowserWindow | null = null
+  private viewport: { hubId: string; bounds: HubViewportBounds } | null = null
   private state: HubViewState
 
   constructor(options: HubControllerOptions = {}) {
@@ -54,6 +60,34 @@ export class HubController {
     }
   }
 
+  /** 将官方 Hub 视图挂到主窗口的 contentView；在窗口销毁时清理所有内嵌视图。 */
+  attachHostWindow(window: BrowserWindow): void {
+    this.hostWindow = window
+    window.once('closed', () => {
+      if (this.hostWindow !== window) return
+      this.hostWindow = null
+      this.closeAll()
+    })
+  }
+
+  /**
+   * Renderer 量测主工作区（顶栏之下、侧栏右侧）并发送 bounds；null 表示隐藏。
+   * 主进程会按主窗口内容区域裁剪，防止越界覆盖顶栏/侧栏。
+   */
+  setViewport(hubId: string, bounds: HubViewportBounds | null): void {
+    if (!bounds) {
+      this.viewport = null
+      const entry = this.views.get(hubId)
+      if (entry) this.hideView(entry.view)
+      return
+    }
+    this.viewport = { hubId, bounds }
+    for (const [id, entry] of this.views) {
+      if (id === hubId) this.applyViewport(entry)
+      else this.hideView(entry.view)
+    }
+  }
+
   getState(): HubViewState {
     return this.state
   }
@@ -65,10 +99,10 @@ export class HubController {
     }
   }
 
-  /** 打开官方 Hub：已验证则内嵌；否则直接回退系统浏览器。 */
+  /** 打开官方 Hub：已验证则嵌入主窗口；否则直接回退系统浏览器。 */
   async open(hub: OfficialHubEntry): Promise<void> {
     if (hub.embed.state !== 'verified') {
-      await this.openInSystemBrowser(hub, `未通过内嵌验证（embed.state=${hub.embed.state}）`)
+      await this.openInSystemBrowser(hub, '未通过内嵌验证（embed.state=' + hub.embed.state + '）')
       return
     }
     if (hub.webhid.origins.length === 0 || hub.webhid.vendorIds.length === 0) {
@@ -79,19 +113,26 @@ export class HubController {
     const existing = this.views.get(hub.id)
     if (existing) {
       if (!existing.window.isDestroyed()) {
-        existing.window.show()
-        existing.window.focus()
+        const loading = existing.view.webContents.isLoading()
+        if (loading) this.hideView(existing.view)
+        else this.applyViewport(existing)
+        this.emit({
+          hubId: hub.id,
+          phase: loading ? 'loading' : 'ready',
+          embedState: hub.embed.state,
+          url: existing.view.webContents.getURL() || hub.url,
+          fallbackOpened: false,
+          message: loading ? hub.name + ' 正在隔离视图中加载' : hub.name + ' 已在隔离视图中打开',
+          at: this.now(),
+        })
+        return
       }
-      const loading = existing.view.webContents.isLoading()
-      this.emit({
-        hubId: hub.id,
-        phase: loading ? 'loading' : 'ready',
-        embedState: hub.embed.state,
-        url: existing.view.webContents.getURL() || hub.url,
-        fallbackOpened: false,
-        message: loading ? `${hub.name} 正在隔离视图中加载` : `${hub.name} 已在隔离视图中打开`,
-        at: this.now(),
-      })
+      this.views.delete(hub.id)
+    }
+
+    const host = this.hostWindow
+    if (!host || host.isDestroyed()) {
+      await this.openInSystemBrowser(hub, '主窗口未就绪，无法内嵌原厂 Hub')
       return
     }
 
@@ -101,7 +142,7 @@ export class HubController {
       embedState: hub.embed.state,
       url: hub.url,
       fallbackOpened: false,
-      message: `正在隔离视图中加载 ${hub.name}`,
+      message: '正在隔离视图中加载 ' + hub.name,
       at: this.now(),
     })
 
@@ -120,32 +161,23 @@ export class HubController {
         devTools: false,
       },
     })
-    const window = new BaseWindow({
-      width: 1360,
-      height: 900,
-      minWidth: 960,
-      minHeight: 640,
-      show: true,
-      title: `${hub.name} — ${hub.brand} 官方 Hub`,
-      backgroundColor: '#0f1115',
-      autoHideMenuBar: true,
-    })
-    window.contentView.addChildView(view)
-
-    const resize = (): void => {
-      if (window.isDestroyed()) return
-      const bounds = window.getContentBounds()
-      view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height })
+    host.contentView.addChildView(view)
+    try {
+      view.setBackgroundColor('#090b0d')
+    } catch {
+      // 背景色非关键路径；失败不影响隔离加载
     }
-    resize()
-    window.on('resize', resize)
 
+    const entry: OpenView = { hub, window: host, view }
+    this.views.set(hub.id, entry)
+    this.applyViewport(entry)
     const webContents = view.webContents
     attachHubGuards(webContents, policy)
     let fallbackTriggered = false
 
     const triggerFallback = (reason: string): void => {
       if (fallbackTriggered) return
+      if (!this.views.has(hub.id)) return
       fallbackTriggered = true
       this.destroyView(hub.id)
       void this.openInSystemBrowser(hub, reason)
@@ -153,64 +185,92 @@ export class HubController {
 
     webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame || errorCode === -3) return
-      triggerFallback(`内嵌加载失败（${errorCode} ${errorDescription}）：${validatedURL}`)
+      triggerFallback('内嵌加载失败（' + errorCode + ' ' + errorDescription + '）：' + validatedURL)
     })
 
     webContents.on('render-process-gone', (_event, details) => {
-      triggerFallback(`内嵌渲染进程异常退出：${details.reason}`)
+      triggerFallback('内嵌渲染进程异常退出：' + details.reason)
     })
 
-    webContents.on('did-finish-load', () => {
-      if (fallbackTriggered) return
+    let readyEmitted = false
+    const markReady = (): void => {
+      if (fallbackTriggered || readyEmitted) return
       const currentUrl = webContents.getURL()
+      if (!currentUrl) return
       if (!isAllowedHubUrl(currentUrl, policy.origin)) {
-        triggerFallback(`页面导航离开白名单来源：${currentUrl}`)
+        triggerFallback('页面导航离开白名单来源：' + currentUrl)
         return
       }
-      resize()
+      readyEmitted = true
+      this.applyViewport(entry)
       this.emit({
         hubId: hub.id,
         phase: 'ready',
         embedState: hub.embed.state,
         url: currentUrl,
         fallbackOpened: false,
-        message: `${hub.name} 已在隔离视图中加载（来源仅限 ${hub.origin}）`,
+        message: hub.name + ' 已在隔离视图中加载（来源仅限 ' + hub.origin + '）',
         at: this.now(),
       })
-    })
+    }
+    webContents.on('dom-ready', markReady)
+    webContents.on('did-finish-load', markReady)
 
-    window.on('closed', () => {
-      this.views.delete(hub.id)
-      if (!fallbackTriggered) {
-        this.emit({
-          hubId: hub.id,
-          phase: 'idle',
-          embedState: hub.embed.state,
-          url: hub.url,
-          fallbackOpened: false,
-          message: `${hub.name} 已关闭`,
-          at: this.now(),
-        })
-      }
-    })
-
-    this.views.set(hub.id, { window, view })
     void webContents.loadURL(hub.url).catch((error: unknown) => {
-      triggerFallback(`loadURL 失败：${error instanceof Error ? error.message : String(error)}`)
+      triggerFallback('loadURL 失败：' + (error instanceof Error ? error.message : String(error)))
     })
   }
 
   /** 用户显式选择在系统浏览器打开官方 Hub。 */
   async openInBrowser(hub: OfficialHubEntry): Promise<void> {
+    this.destroyView(hub.id)
     await this.openInSystemBrowser(hub, '用户选择在系统浏览器打开')
   }
 
   close(hubId: string): void {
+    const entry = this.views.get(hubId)
+    if (!entry) return
     this.destroyView(hubId)
+    this.emit({
+      hubId,
+      phase: 'idle',
+      embedState: entry.hub.embed.state,
+      url: entry.hub.url,
+      fallbackOpened: false,
+      message: entry.hub.name + ' 已关闭',
+      at: this.now(),
+    })
   }
 
   closeAll(): void {
     for (const hubId of [...this.views.keys()]) this.destroyView(hubId)
+    this.viewport = null
+  }
+
+  private hideView(view: WebContentsView): void {
+    view.setVisible(false)
+  }
+
+  private applyViewport(entry: OpenView): void {
+    if (!this.viewport || this.viewport.hubId !== entry.hub.id) {
+      this.hideView(entry.view)
+      return
+    }
+    if (entry.window.isDestroyed()) return
+    const contentSize = entry.window.getContentSize()
+    const contentWidth = contentSize[0] ?? 0
+    const contentHeight = contentSize[1] ?? 0
+    const bounds = this.viewport.bounds
+    const x = Math.max(0, Math.min(Math.round(bounds.x), contentWidth))
+    const y = Math.max(0, Math.min(Math.round(bounds.y), contentHeight))
+    const width = Math.max(0, Math.min(Math.round(bounds.width), contentWidth - x))
+    const height = Math.max(0, Math.min(Math.round(bounds.height), contentHeight - y))
+    if (width <= 0 || height <= 0) {
+      this.hideView(entry.view)
+      return
+    }
+    entry.view.setBounds({ x, y, width, height })
+    entry.view.setVisible(true)
   }
 
   private async openInSystemBrowser(hub: OfficialHubEntry, reason: string): Promise<void> {
@@ -220,7 +280,7 @@ export class HubController {
       embedState: hub.embed.state,
       url: hub.url,
       fallbackOpened: false,
-      message: `正在回退系统浏览器：${reason}`,
+      message: '正在回退系统浏览器：' + reason,
       at: this.now(),
     })
     try {
@@ -231,7 +291,7 @@ export class HubController {
         embedState: hub.embed.state,
         url: hub.url,
         fallbackOpened: true,
-        message: `已在系统浏览器打开 ${hub.origin}（${reason}）`,
+        message: '已在系统浏览器打开 ' + hub.origin + '（' + reason + '）',
         at: this.now(),
       })
     } catch (error) {
@@ -241,7 +301,7 @@ export class HubController {
         embedState: hub.embed.state,
         url: hub.url,
         fallbackOpened: false,
-        message: `系统浏览器打开失败：${error instanceof Error ? error.message : String(error)}（${reason}）`,
+        message: '系统浏览器打开失败：' + (error instanceof Error ? error.message : String(error)) + '（' + reason + '）',
         at: this.now(),
       })
     }
@@ -251,7 +311,17 @@ export class HubController {
     const entry = this.views.get(hubId)
     if (!entry) return
     this.views.delete(hubId)
-    if (!entry.window.isDestroyed()) entry.window.destroy()
+    if (this.viewport?.hubId === hubId) this.viewport = null
+    try {
+      if (!entry.window.isDestroyed()) entry.window.contentView.removeChildView(entry.view)
+    } catch {
+      // 窗口关闭过程中 contentView 可能已不可用
+    }
+    try {
+      if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
+    } catch {
+      // webContents 可能已随窗口销毁
+    }
   }
 
   private emit(next: HubViewState): void {

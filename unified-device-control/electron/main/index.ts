@@ -79,7 +79,7 @@ function createRuntime(): {
   return { service, hid, locks, identity, hub, showcase }
 }
 
-function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
+function createWindow(options: { show?: boolean; width?: number; height?: number; query?: Record<string, string> } = {}): BrowserWindow {
   const window = new BrowserWindow({
     width: options.width ?? 1280,
     height: options.height ?? 800,
@@ -87,7 +87,7 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
     minHeight: 640,
     show: options.show ?? false,
     frame: false,
-    backgroundColor: '#00000000',
+    backgroundColor: '#090b0d',
     title: 'KM Hub — KeyMouse Hub',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -103,7 +103,13 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devServerUrl) {
-    void window.loadURL(devServerUrl)
+    const url = new URL(devServerUrl)
+    if (options.query) {
+      for (const [key, value] of Object.entries(options.query)) url.searchParams.set(key, value)
+    }
+    void window.loadURL(url.toString())
+  } else if (options.query) {
+    void window.loadFile(join(__dirname, '../renderer/index.html'), { query: options.query })
   } else {
     void window.loadFile(join(__dirname, '../renderer/index.html'))
   }
@@ -113,7 +119,8 @@ function createWindow(options: { show?: boolean; width?: number; height?: number
 async function runSmokeMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
-  const window = createWindow({ show: false })
+  const window = createWindow({ show: false, query: { smoke: '1' } })
+  runtime.hub.attachHostWindow(window)
   const loaded = new Promise<void>((resolve) => {
     window.webContents.once('did-finish-load', () => resolve())
   })
@@ -283,14 +290,15 @@ async function runHubProbeMode(): Promise<void> {
 }
 
 /**
- * P2 入口回归 smoke：通过真实 preload → IPC（hub:open / hub:close）验证
- * 官方 Hub 可在隔离 BaseWindow + WebContentsView 中加载、广播 ready/idle 状态并关闭。
+ * Hub 入口回归 smoke：通过真实 preload → IPC（hub:open / hub:close）验证
+ * 官方 Hub 可在主窗口内嵌隔离 WebContentsView 中加载、广播 ready/idle 状态并关闭。
  * 不调用 requestDevice、不点击页面；页面若自动 open 设备属官方前端行为。
  */
 async function runHubOpenSmokeMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
-  const window = createWindow({ show: false })
+  const window = createWindow({ show: false, query: { smoke: '1' } })
+  runtime.hub.attachHostWindow(window)
   try {
     const readyDeadline = Date.now() + 15000
     let apiReady = false
@@ -364,21 +372,13 @@ async function runCaptureMode(): Promise<void> {
   await buildHidDiagnosticsSnapshot().catch(() => undefined)
 
   const window = createWindow({ show: false })
+  runtime.hub.attachHostWindow(window)
   const rendererFile = join(__dirname, '../renderer/index.html')
-  const sizes = CAPTURE_SIZES.filter((size) => {
+  const sizes =  CAPTURE_SIZES.filter((size) => {
     const key = `${size.width}x${size.height}`
     return !onlySizes || onlySizes.includes(key)
   })
-  const pages = [
-    'dashboard',
-    'device',
-    'mouse',
-    'keyboard',
-    'profiles',
-    'library',
-    'hub',
-    'settings',
-  ].filter((page) => !onlyPages || onlyPages.includes(page))
+  const pages = ['hub', 'library', 'settings'].filter((page) => !onlyPages || onlyPages.includes(page))
 
   for (const size of sizes) {
     for (const theme of CAPTURE_THEMES) {
@@ -438,10 +438,14 @@ void app.whenReady().then(async () => {
   const runtime = createRuntime()
   activeHid = runtime.hid
   registerIpcHandlers(runtime)
-  createWindow({ show: true })
+  const window = createWindow({ show: true })
+  runtime.hub.attachHostWindow(window)
   void runtime.hid.start()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow({ show: true })
+    if (BrowserWindow.getAllWindows().length === 0) {
+      const nextWindow = createWindow({ show: true })
+      runtime.hub.attachHostWindow(nextWindow)
+    }
   })
 })
 

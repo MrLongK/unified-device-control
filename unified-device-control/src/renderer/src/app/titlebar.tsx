@@ -1,12 +1,64 @@
-import { Minus, Moon, Search, Settings2, Square, Sun, X } from 'lucide-react'
+import { AlertTriangle, ExternalLink, Keyboard, Minus, Mouse, Moon, RefreshCw, Settings2, Square, Sun, X, Zap } from 'lucide-react'
 import { useTheme } from '../design-system/theme'
-import { Badge } from '../components/ui/badge'
-import { IconButton } from '../components/ui/icon-button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip'
+import { useHubStore } from '../state/hub-store'
+import { DEVICE_CONNECTION_META, HUB_PHASE_META, hubDisplayName } from '../lib/hub-view'
+import { StatusDot } from '../components/ui/badge'
+import { cn } from '../lib/utils'
 
-export function TitleBar({ pageLabel, onOpenSettings }: { pageLabel: string; onOpenSettings: () => void }): React.JSX.Element {
+export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): React.JSX.Element {
   const { resolved, toggle } = useTheme()
+  const {
+    error,
+    actionError,
+    hubs,
+    hubState,
+    showcase,
+    activeDeviceKey,
+    busyHubId,
+    openHub,
+    openHubExternal,
+    closeHub,
+  } = useHubStore()
 
+  const activeDevice = showcase.find((item) => item.key === activeDeviceKey) ?? showcase[0] ?? null
+  const activeConnection = activeDevice ? DEVICE_CONNECTION_META[activeDevice.connection] : null
+  const targetHub =
+    hubs.find((hub) => hub.id === (activeDevice?.hubId ?? hubState?.hubId)) ??
+    hubs.find((hub) => hub.embed.state === 'verified') ??
+    hubs[0] ??
+    null
+  const storeError = error ?? actionError
+  const phase = hubState?.phase ?? 'idle'
+  const isActiveHub = Boolean(targetHub && hubState?.hubId === targetHub.id)
+  const phaseMeta = HUB_PHASE_META[phase]
+  const phaseLabel = isActiveHub ? phaseMeta.label : '未打开'
+  const phaseTone = isActiveHub ? phaseMeta.tone : 'neutral'
+  const isLoadingHub = isActiveHub && phase === 'loading'
+  const host = (hubState?.url ?? targetHub?.origin ?? '')
+    .replace('https://', '')
+    .replace('http://', '')
+    .split('/')[0] ?? ''
+  const pillText = storeError
+    ? storeError
+    : targetHub
+      ? hubDisplayName(targetHub) + ' · ' + phaseLabel
+      : '原厂 Hub 未登记'
+  const busy = Boolean(targetHub && busyHubId === targetHub.id)
+
+  const reloadHub = (): void => {
+    if (!targetHub) return
+    if (targetHub.embed.state !== 'verified') {
+      void openHubExternal(targetHub.id)
+      return
+    }
+    void (async () => {
+      if (hubState?.hubId === targetHub.id && hubState.phase !== 'idle') await closeHub(targetHub.id)
+      await openHub(targetHub.id)
+    })()
+  }
+  const openExternal = (): void => {
+    if (targetHub) void openHubExternal(targetHub.id)
+  }
   const call = (action: 'minimize' | 'toggleMaximize' | 'close'): void => {
     const api = window.deviceAPI?.window
     if (!api) return
@@ -14,62 +66,113 @@ export function TitleBar({ pageLabel, onOpenSettings }: { pageLabel: string; onO
     else if (action === 'toggleMaximize') void api.toggleMaximize()
     else void api.close()
   }
+  const barButtonClass =
+    'flex size-8 items-center justify-center rounded-[8px] text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink disabled:pointer-events-none disabled:opacity-40'
 
   return (
-    <header className="drag-region flex h-[44px] shrink-0 items-center gap-3 border-b border-line/80 bg-surface/70 px-3 backdrop-blur-xl">
-      <div className="flex items-center gap-2.5 pl-1">
-        <div className="relative flex size-[24px] items-center justify-center overflow-hidden rounded-[8px] bg-gradient-to-br from-accent to-[#8f9dff] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
-          <span className="size-[7px] rounded-full border border-white/80" />
+    <header className="drag-region flex h-[52px] shrink-0 items-center border-b border-line/80 bg-bg-deep/95 px-4 backdrop-blur-xl">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="flex size-[26px] items-center justify-center rounded-[8px] bg-accent text-white shadow-[0_0_20px_rgba(255,90,31,0.28)]">
+            <Zap className="size-[16px] fill-current" strokeWidth={2} />
+          </span>
+          <span className="text-[15px] font-semibold tracking-[0.02em] text-ink">KM HUB</span>
         </div>
-        <span className="text-[13px] font-semibold tracking-[-0.01em]">KM Hub</span>
-        <span className="hidden text-[10px] tracking-[0.06em] text-ink-3 sm:inline">KEYMOUSE HUB</span>
-        <span className="mx-1 h-3.5 w-px bg-line-strong/70" />
-        <span className="text-caption text-ink-3">{pageLabel}</span>
+        <span className="h-4 w-px shrink-0 bg-line/80" />
+        {activeDevice && activeConnection && (
+          <div
+            className="hidden min-w-0 items-center gap-2 md:flex"
+            title={activeDevice.brand + ' ' + activeDevice.displayName}
+          >
+            {activeDevice.kind === 'keyboard' ? (
+              <Keyboard className="size-3.5 shrink-0 text-ink-3" strokeWidth={1.8} />
+            ) : (
+              <Mouse className="size-3.5 shrink-0 text-ink-3" strokeWidth={1.8} />
+            )}
+            <span className="max-w-[150px] truncate text-caption font-medium text-ink-2">
+              {activeDevice.displayName}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-[10px] text-ink-3">
+              <StatusDot tone={activeConnection.tone} />
+              {activeConnection.label}
+            </span>
+          </div>
+        )}
       </div>
 
-      <div className="no-drag mx-auto hidden h-[28px] w-[300px] items-center gap-2 rounded-[9px] border border-line bg-surface-2/80 px-2.5 text-caption text-ink-3 md:flex">
-        <Search className="size-3.5" />
-        <span className="flex-1 text-left">搜索设备、型号或原厂 Hub…</span>
-        <span className="rounded-[5px] border border-line-strong/70 bg-surface px-1 text-[10px] text-ink-3">Ctrl K</span>
+      <div className="flex shrink-0 items-center">
+        <div
+          className={cn(
+            'flex h-[30px] min-w-0 max-w-[380px] items-center gap-2 rounded-pill border px-3 text-caption shadow-[0_8px_28px_-16px_rgba(0,0,0,0.8)]',
+            storeError ? 'border-danger/30 bg-danger-soft text-danger' : 'border-line/80 bg-surface/90 text-ink',
+          )}
+          title={storeError ?? hubState?.message ?? undefined}
+        >
+          {storeError ? (
+            <AlertTriangle className="size-3.5 shrink-0" />
+          ) : (
+            <StatusDot tone={phaseTone} pulse={isLoadingHub} />
+          )}
+          <span className="truncate font-medium">{pillText}</span>
+          {!storeError && host && <span className="hidden truncate text-[10px] text-ink-3 lg:inline">{host}</span>}
+        </div>
       </div>
 
-      <div className="no-drag ml-auto flex items-center gap-1">
-        <Badge tone="accent" className="mr-1 hidden sm:inline-flex">只读发现 · 原厂 Hub</Badge>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton aria-label="切换主题" onClick={toggle}>
-              {resolved === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-            </IconButton>
-          </TooltipTrigger>
-          <TooltipContent>切换浅色 / 深色主题</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <IconButton aria-label="设置与诊断" onClick={onOpenSettings}>
-              <Settings2 className="size-4" />
-            </IconButton>
-          </TooltipTrigger>
-          <TooltipContent>设置与诊断</TooltipContent>
-        </Tooltip>
-        <span className="mx-1 h-3.5 w-px bg-line-strong/60" />
+      <div className="no-drag flex flex-1 items-center justify-end gap-0.5">
         <button
+          type="button"
+          aria-label="重新载入原厂 Hub"
+          title="重新载入原厂 Hub"
+          disabled={!targetHub || busy}
+          onClick={reloadHub}
+          className={barButtonClass}
+        >
+          <RefreshCw className="size-[15px]" strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          aria-label="在系统浏览器打开原厂 Hub"
+          title="在系统浏览器打开原厂 Hub"
+          disabled={!targetHub || busy}
+          onClick={openExternal}
+          className={barButtonClass}
+        >
+          <ExternalLink className="size-[15px]" strokeWidth={1.8} />
+        </button>
+        <button type="button" aria-label="切换主题" title="切换浅色 / 深色主题" onClick={toggle} className={barButtonClass}>
+          {resolved === 'dark' ? <Sun className="size-[16px]" strokeWidth={1.8} /> : <Moon className="size-[16px]" strokeWidth={1.8} />}
+        </button>
+        <button
+          type="button"
+          aria-label="设置与诊断"
+          title="设置与诊断"
+          onClick={onOpenSettings}
+          className={barButtonClass}
+        >
+          <Settings2 className="size-[16px]" strokeWidth={1.8} />
+        </button>
+        <span className="mx-1 h-4 w-px bg-line/80" />
+        <button
+          type="button"
           aria-label="最小化"
           onClick={() => call('minimize')}
-          className="flex size-[30px] items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+          className="flex h-8 w-9 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
         >
           <Minus className="size-3.5" />
         </button>
         <button
+          type="button"
           aria-label="最大化或还原"
           onClick={() => call('toggleMaximize')}
-          className="flex size-[30px] items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+          className="flex h-8 w-9 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
         >
           <Square className="size-3" />
         </button>
         <button
+          type="button"
           aria-label="关闭"
           onClick={() => call('close')}
-          className="flex size-[30px] items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-danger hover:text-white"
+          className="flex h-8 w-9 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-danger hover:text-white"
         >
           <X className="size-3.5" />
         </button>

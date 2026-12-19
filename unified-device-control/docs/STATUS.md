@@ -2,9 +2,9 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **首页键鼠设备卡片迭代完成**（路线 A 后续 UI 迭代；S7-A~E 已完成）；S0–S5 保留，S6 冻结保留 |
+| 当前阶段 | **ATK 风格壳层 + 官方 Hub 主工作区重构完成**（默认深色；官方 Hub 内嵌主窗口）；S7-A~E 已完成，S0–S5 保留，S6 冻结保留 |
 | 更新时间 | 2026-12-19 |
-| 阶段结论 | 首页键鼠卡片迭代完成：仅展示鼠标/键盘；官方 Hub 3.2.37 的 ATK GEAR Logo、ATK RS7 与 ATK Mouse 8K Dongle 名称/产品图经 `HubAssetService` 从审核来源获取并缓存；连接状态来自 KM Hub HID 发现与历史；新增 `hub:showcase` 统一数据结构与设备详情页；14 文件 / **79** 项测试、typecheck/lint/build/smoke 通过；1440×900 浅/深首页与详情截图复核。S7 未确认项仍保留 |
+| 阶段结论 | ATK 风格 UI 重构完成：52px 深色顶栏、默认 58px 收缩侧栏（展开 216px 完整导航）、官方 Hub 真实页面通过 WebContentsView 内嵌主工作区；首页统计/大卡片/设备详情从主路由移除；设备切换与侧栏自适应实测通过；`pnpm test` **80/80**（14 文件）、typecheck/lint/build/smoke、hub:open-smoke、hid:discover 与 identity:map 全部通过；S7 未确认项仍保留 |
 | 下一阶段 | 待负责人验收；S6 冻结保留，不主动扩展 |
 
 ## 各阶段实测结果
@@ -197,3 +197,14 @@
 | 资源证据 | 官方 index/useDevice/filter chunk（3.2.37）：ATK GEAR 内联 Logo `icons/v3/common/logo.svg`；RS7 图 `rs7-rainbow-D6D8vh2r.webp`；Z1 图 `black-Bgku7NgY.webp`；官方名称 `ATK RS7` / `ATK Mouse 8K Dongle`（VGN HUB 母品牌长 Logo 已弃用） |
 | 测试/门禁 | 新增 `hub-assets` 6、`device-presence` 2、`device-showcase` 4；`pnpm test` **79/79**（14 文件）；typecheck/lint/build/smoke 通过；截图 4 张（`tools/s8-home-cards-shots`，本地） |
 | 边界 | 未修改 S6 HID 协议、未开启原生写入、`writeAllowed=false` 未改；资源失败使用占位，不阻断发现/渲染 |
+
+## ATK 风格壳层与官方 Hub 主工作区重构（2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 视觉/结构 | 52px 深色顶栏（KM HUB 橙色闪电标识、当前键鼠设备、居中 Hub 状态胶囊、重载/外部浏览器/主题/设置/窗口控制）；侧栏默认 58px 仅核心图标，展开 216px 显示完整导航与设备切换；主工作区为真实 hub.atk.pro 官方页面；首页统计卡片、设备大卡片与设备详情页移除 |
+| Hub 架构 | `HubController` 改为将官方 Hub `WebContentsView` 嵌入主窗口 `contentView`；Renderer 用 ResizeObserver + `hub:viewport` 下发工作区 bounds；仍用独立内存 Session、来源+VID 白名单、无 preload/Node/私有 IPC、外部浏览器回退 |
+| 稳定性 | `dom-ready` + `did-finish-load` 双通道标 ready（去重）；HubStore layout effect 订阅、open 后短轮询与时间戳保护；关闭视图后忽略后续加载/崩溃事件 |
+| 交互实测 | 侧栏展开/收起时官方 Hub 视图自适应；点击设备切换当前设备（ATK RS7 → ATK Mouse 8K Dongle → 恢复）；截图 `tools/ui-recon/kmhub-atk-{final,expanded,mouse}.png`（本地） |
+| 门禁 | typecheck/lint/build 通过；`pnpm test` **80/80**（14 文件）；`pnpm smoke` 通过；`pnpm hub:open-smoke` ok=true（loading→ready→idle）；`hid:discover` 6 设备/23 接口只读；`identity:map` 3 identified + 3 unknown 全 `writeAllowed=false` |
+| 备注 | Windows-MCP 未桥接，桌面验证用 PowerShell 截屏/点击；ATK HUB 客户端窗口最小化且无法由当前会话恢复，视觉参考使用官方 Web Hub 实页与用户历史截图；官方 Web Hub 当前为浅色页面，KM Hub 未改写远程页面样式；详见 `docs/ATK-UI-REFACTOR.md` |

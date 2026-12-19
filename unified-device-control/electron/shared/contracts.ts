@@ -404,6 +404,21 @@ export type HubViewState = z.infer<typeof hubViewStateSchema>
 export const hubCommandInputSchema = z.object({ hubId: z.string().min(1) }).strict()
 export type HubCommandInput = z.infer<typeof hubCommandInputSchema>
 
+export const hubViewportBoundsSchema = z
+  .object({
+    x: z.number().int().min(0),
+    y: z.number().int().min(0),
+    width: z.number().int().min(0),
+    height: z.number().int().min(0),
+  })
+  .strict()
+export type HubViewportBounds = z.infer<typeof hubViewportBoundsSchema>
+
+export const hubViewportInputSchema = z
+  .object({ hubId: z.string().min(1), bounds: hubViewportBoundsSchema.nullable() })
+  .strict()
+export type HubViewportInput = z.infer<typeof hubViewportInputSchema>
+
 export const deviceShowcaseKindSchema = z.enum(['mouse', 'keyboard'])
 export type DeviceShowcaseKind = z.infer<typeof deviceShowcaseKindSchema>
 
@@ -472,6 +487,7 @@ export const IpcChannel = {
   hubOpen: 'hub:open',
   hubOpenExternal: 'hub:open-external',
   hubClose: 'hub:close',
+  hubViewport: 'hub:viewport',
   hubStateChangedEvent: 'events:hub-state-changed',
 } as const
 

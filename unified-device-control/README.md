@@ -2,13 +2,13 @@
 
 > 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
-跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；ATK 风格壳层与原厂 Hub 主工作区重构完成**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[ATK 风格重构](docs/ATK-UI-REFACTOR.md)）。S6 协议研究已冻结保留。
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；KM Hub 自绘 ATK 风格主界面与独立原厂 Hub 入口完成（已撤销 Web 嵌入主界面方案）**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[UI 纠偏说明](docs/ATK-UI-OWN-MAIN.md)、[历史重构记录](docs/ATK-UI-REFACTOR.md)）。S6 协议研究已冻结保留。
 
 ## 页面
 
-原厂 Hub（默认主工作区，内嵌真实 hub.atk.pro 官方页面）· 设备库 · S6 冻结演示（鼠标控制 / 磁轴键盘 / 配置中心，展开侧栏后可见）· 设置与诊断（默认深色 ATK 风格壳层，保留浅色切换）。
+设备（KM Hub 自绘主界面：鼠标 / 键盘卡片与设备详情）· 设备库 · 原厂 Hub（独立窗口入口页）· S6 冻结演示（鼠标控制 / 磁轴键盘 / 配置中心，展开侧栏后可见）· 设置与诊断（默认深色 ATK 风格壳层，保留浅色切换）。
 
-> 原厂 Hub 通过独立内存 Session + WebContentsView 嵌入主窗口工作区；顶部显示加载/已加载/回退/错误状态；设备库使用真实只读 HID 发现、S5 型号身份与 S7-B 注册表；S6 冻结演示页的 Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**。
+> 主界面完全由 KM Hub 自己的 React 组件绘制：设备名称、产品图与品牌 Logo 来自官方资源适配层，HID 连接状态来自 KM Hub 只读发现；原厂 Hub 通过独立隔离窗口（BaseWindow + WebContentsView）打开，不占用主界面；顶部显示其加载/已加载/回退状态；S6 冻结演示页的 Mock 数据为虚构示例，**不构成任何真实型号的支持或能力声明**。
 
 ## 结构
 
@@ -18,14 +18,14 @@ electron/preload/     最小 typed API（window.deviceAPI）
 electron/shared/      Zod 契约与 IPC 信道
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              原厂 Hub 工作区 + 设备库 + S6 演示页 + 设置 + 键盘布局
+  pages/              设备主页 + 设备详情 + 设备库 + 原厂 Hub 入口 + S6 演示页 + 设置 + 键盘布局
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
   lib/                Hub 兼容性视图模型、设备连接状态展示映射
   state/              DeviceStore（S6 冻结 Mock）+ HubStore（Hub 状态广播、键鼠展示、设备切换）
   data/               S6 冻结演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S7-D-REGISTRY / S7-E-REGRESSION / HOME-DEVICE-CARDS / ATK-UI-REFACTOR / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
+docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S7-D-REGISTRY / S7-E-REGRESSION / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
 ```
 
 ## 命令
@@ -37,7 +37,7 @@ pnpm smoke                 # Electron 启动自检
 pnpm hid:enum-node         # Node 运行时只读枚举
 pnpm hid:enum-electron     # Electron 运行时只读枚举
 pnpm hub:probe             # S7-B 官方 Hub 实测探测（ATK；产物写入 ../tools/hub-probe）
-pnpm hub:open-smoke        # 入口回归：preload→IPC→HubController 在主窗口内嵌并关闭 ATK HUB
+pnpm hub:open-smoke        # 入口回归：preload→IPC→HubController 在独立窗口打开并关闭 ATK HUB
 pnpm capture               # 截图到 docs/screenshots（1280×800 全页）
 electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
 ```

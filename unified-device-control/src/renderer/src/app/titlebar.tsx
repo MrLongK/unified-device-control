@@ -121,8 +121,8 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
       <div className="no-drag flex flex-1 items-center justify-end gap-0.5">
         <button
           type="button"
-          aria-label="重新载入原厂 Hub"
-          title="重新载入原厂 Hub"
+          aria-label="打开或重新载入原厂 Hub"
+          title="打开或重新载入原厂 Hub"
           disabled={!targetHub || busy}
           onClick={reloadHub}
           className={barButtonClass}

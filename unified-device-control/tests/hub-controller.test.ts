@@ -64,16 +64,4 @@ describe('HubController 外部回退与状态广播', () => {
     expect(events.some((event) => event.message.includes('缺少来源或厂商白名单'))).toBe(true)
     expect(controller.getState().phase).toBe('fallback')
   })
-
-  it('主窗口未挂载时已验证 Hub 回退系统浏览器', async () => {
-    const opened: string[] = []
-    const events: HubViewState[] = []
-    const controller = new HubController({ shellOpen: pushOpener(opened), now: () => 't' })
-    controller.onStateChange((state) => events.push(state))
-    await controller.open(base)
-    expect(opened).toEqual(['https://hub.atk.pro/'])
-    expect(events.map((event) => event.phase)).toEqual(['fallback', 'fallback'])
-    expect(events[1]?.message).toContain('主窗口未就绪')
-    expect(controller.getState().phase).toBe('fallback')
-  })
 })

@@ -18,7 +18,6 @@ import type {
   HidDiscoverySnapshot,
   DeviceShowcaseItem,
   HubEntry,
-  HubViewportBounds,
   HubViewState,
   IdentityResult,
   MockScenario,
@@ -52,8 +51,6 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.hubOpenExternal, { hubId }) as Promise<HubViewState>,
   closeHub: (hubId: string): Promise<HubViewState> =>
     ipcRenderer.invoke(IpcChannel.hubClose, { hubId }) as Promise<HubViewState>,
-  setHubViewport: (hubId: string, bounds: HubViewportBounds | null): Promise<void> =>
-    ipcRenderer.invoke(IpcChannel.hubViewport, { hubId, bounds }) as Promise<void>,
   onHubStateChanged: (listener: (state: HubViewState) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
       const parsed = hubViewStateSchema.safeParse(payload)

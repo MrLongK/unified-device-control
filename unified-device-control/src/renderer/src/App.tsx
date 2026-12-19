@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { TitleBar } from './app/titlebar'
 import { Sidebar } from './app/sidebar'
 import { isRouteId, type RouteId } from './app/routes'
+import { DevicesPage } from './pages/devices'
+import { DeviceDetailPage } from './pages/device-detail'
 import { HubPage } from './pages/hub'
 import { LibraryPage } from './pages/library'
 import { MousePage } from './pages/mouse'
@@ -13,13 +15,18 @@ import { SettingsPage } from './pages/settings'
 function renderPage(
   route: RouteId,
   onNavigate: (next: RouteId) => void,
-  capture: boolean,
+  deviceKey: string | null,
+  onOpenDevice: (deviceKey: string) => void,
 ): React.JSX.Element {
   switch (route) {
-    case 'hub':
-      return <HubPage autoOpen={!capture} />
+    case 'devices':
+      return <DevicesPage onOpenDevice={onOpenDevice} />
+    case 'device':
+      return <DeviceDetailPage itemKey={deviceKey} onNavigate={onNavigate} />
     case 'library':
       return <LibraryPage onNavigate={onNavigate} />
+    case 'hub':
+      return <HubPage />
     case 'mouse':
       return <MousePage />
     case 'keyboard':
@@ -32,36 +39,40 @@ function renderPage(
 }
 
 export function App({ initialRoute, capture }: { initialRoute?: string | null; capture?: boolean }): React.JSX.Element {
-  const [route, setRoute] = useState<RouteId>(() => (isRouteId(initialRoute) ? initialRoute : 'hub'))
+  const [route, setRoute] = useState<RouteId>(() => (isRouteId(initialRoute) ? initialRoute : 'devices'))
+  const [deviceKey, setDeviceKey] = useState<string | null>(null)
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const navigate = useCallback((next: RouteId) => {
     setRoute(next)
   }, [])
-  const page = useMemo(() => renderPage(route, navigate, Boolean(capture)), [route, navigate, capture])
+  const openDevice = useCallback((key: string) => {
+    setDeviceKey(key)
+    setRoute('device')
+  }, [])
+  const page = useMemo(
+    () => renderPage(route, navigate, deviceKey, openDevice),
+    [route, navigate, deviceKey, openDevice],
+  )
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-bg text-ink">
       <TitleBar onOpenSettings={() => setRoute('settings')} />
       <div className="flex min-h-0 flex-1">
         <Sidebar
-          route={route}
+          route={route === 'device' ? 'devices' : route}
           expanded={sidebarExpanded}
           onToggle={() => setSidebarExpanded((value) => !value)}
           onNavigate={navigate}
         />
-        <main
-          className={
-            'relative min-h-0 min-w-0 flex-1 ' + (route === 'hub' ? 'overflow-hidden' : 'overflow-y-auto')
-          }
-        >
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={route}
-              initial={{ opacity: 0, y: 6 }}
+              initial={capture ? false : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className={route === 'hub' ? 'h-full' : 'min-h-full'}
+              transition={{ duration: capture ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="min-h-full"
             >
               {page}
             </motion.div>

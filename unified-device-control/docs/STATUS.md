@@ -2,9 +2,9 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **ATK 风格壳层 + 官方 Hub 主工作区重构完成**（默认深色；官方 Hub 内嵌主窗口）；S7-A~E 已完成，S0–S5 保留，S6 冻结保留 |
+| 当前阶段 | **ATK 风格 KM Hub 自绘主界面 + 独立原厂 Hub 窗口入口完成**（纠偏：已撤销 Web 嵌入主界面方案）；S7-A~E 已完成，S0–S5 保留，S6 冻结保留 |
 | 更新时间 | 2026-12-19 |
-| 阶段结论 | ATK 风格 UI 重构完成：52px 深色顶栏、默认 58px 收缩侧栏（展开 216px 完整导航）、官方 Hub 真实页面通过 WebContentsView 内嵌主工作区；首页统计/大卡片/设备详情从主路由移除；设备切换与侧栏自适应实测通过；`pnpm test` **80/80**（14 文件）、typecheck/lint/build/smoke、hub:open-smoke、hid:discover 与 identity:map 全部通过；S7 未确认项仍保留 |
+| 阶段结论 | UI 纠偏完成：主界面恢复为 KM Hub 自己的 React 组件（深色 ATK 风格顶栏/默认收缩侧栏/设备主页与详情，真实官方资源 + HID 只读状态）；原厂 Hub 改为独立 BaseWindow 窗口入口，不再占据主工作区；实际运行验证侧栏、设备详情、Hub 入口页、独立 Hub 窗口打开/关闭；`pnpm test` **79/79**（14 文件，移除嵌入专用 controller 用例）、typecheck/lint/build/smoke、hub:open-smoke、hid:discover 与 identity:map 全部通过；S7 未确认项仍保留 |
 | 下一阶段 | 待负责人验收；S6 冻结保留，不主动扩展 |
 
 ## 各阶段实测结果
@@ -208,3 +208,15 @@
 | 交互实测 | 侧栏展开/收起时官方 Hub 视图自适应；点击设备切换当前设备（ATK RS7 → ATK Mouse 8K Dongle → 恢复）；截图 `tools/ui-recon/kmhub-atk-{final,expanded,mouse}.png`（本地） |
 | 门禁 | typecheck/lint/build 通过；`pnpm test` **80/80**（14 文件）；`pnpm smoke` 通过；`pnpm hub:open-smoke` ok=true（loading→ready→idle）；`hid:discover` 6 设备/23 接口只读；`identity:map` 3 identified + 3 unknown 全 `writeAllowed=false` |
 | 备注 | Windows-MCP 未桥接，桌面验证用 PowerShell 截屏/点击；ATK HUB 客户端窗口最小化且无法由当前会话恢复，视觉参考使用官方 Web Hub 实页与用户历史截图；官方 Web Hub 当前为浅色页面，KM Hub 未改写远程页面样式；详见 `docs/ATK-UI-REFACTOR.md` |
+
+## UI 纠偏：KM Hub 自绘主界面 + 独立原厂 Hub 窗口（2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 纠偏 | 撤销“将官方 Web Hub 嵌入 KM Hub 主工作区”的旧方案；主界面恢复为 KM Hub 自己的 React 组件，原厂 Hub 不再覆盖/占据主界面 |
+| 主界面 | 深色 ATK 风格顶部栏 + 默认 58px 收缩侧栏（展开 216px）；默认路由 `devices`；设备主页自行绘制（鼠标/键盘卡片、官方 Logo/产品图、HID 只读状态、打开原厂 Hub 按钮）；卡片可进入自绘设备详情页 |
+| 原厂 Hub | 独立 `BaseWindow`（1360×900）+ 隔离 `WebContentsView` 打开官方页面；标题 `ATK HUB — ATK 官方 Hub`；独立内存 Session、无 preload/Node/私有 IPC、来源+VID 白名单、系统浏览器回退；实际点击打开/关闭验证通过 |
+| 清理 | 移除 `hub:viewport` 契约/preload/IPC、`attachHostWindow` 主窗口挂载与嵌入专用 controller 用例；`HubController` 恢复独立窗口；Renderer 的旧嵌入 HubPage 替换为自绘 Hub 入口页 |
+| 测试/门禁 | `pnpm test` **79/79**（14 文件）；typecheck / lint / build / smoke 通过；`pnpm hub:open-smoke` 独立窗口 ok=true（loading→ready→idle）；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown，全部 `writeAllowed=false` |
+| 截图 | 修改前（嵌入错误方案）`tools/ui-recon/kmhub-atk-final.png`；修改后自绘主界面 `tools/ui-recon/kmhub-own-main.png`、展开侧栏 `kmhub-own-expanded.png`、独立 Hub 入口 `kmhub-own-hub.png`、独立官方窗口 `kmhub-own-hub-window.png`、设备详情 `kmhub-own-detail.png`（本地） |
+| 边界 | 未修改 S6 HID 协议；`writeAllowed=false` 未改；未做 ATK 桌面客户端自动拉起（未确认安全启动契约）；原厂 Hub 仍由官方页面负责参数写入；旧嵌入文档 `docs/ATK-UI-REFACTOR.md` 已标注历史 |

@@ -93,14 +93,14 @@ const discovery: Record<string, HidDeviceSummary> = {
 }
 
 describe('真实设备 → Hub 兼容性视图', () => {
-  it('已识别 RS7 匹配 ATK Hub 且显示官方过滤器已登记', () => {
+  it('已识别 RS7 匹配 ATK Hub 且兼容性已登记', () => {
     const [view] = toRealDeviceViews(HUB_ENTRIES, [rs7Identity])
     expect(view?.displayName).toBe('ATK RS7 RGB')
     expect(view?.vendorHex).toBe('0x373b')
     expect(view?.productHex).toBe('0x1044')
     expect(view?.match?.hub.id).toBe('atk-hub')
     expect(view?.match?.support.level).toBe('webhid-filter-present')
-    expect(view?.supportLabel).toBe('官方过滤器已登记')
+    expect(view?.supportLabel).toBe('兼容')
     expect(view?.supportTone).toBe('accent')
     expect(view?.compatibility).toContain('可内嵌')
     expect(view?.compatibility).toContain('官方 WebHID 过滤器已登记')
@@ -111,7 +111,7 @@ describe('真实设备 → Hub 兼容性视图', () => {
   it('烈空 Z1 已匹配 Hub 但保持支持未确认', () => {
     const [view] = toRealDeviceViews(HUB_ENTRIES, [z1Identity])
     expect(view?.match?.support.level).toBe('unconfirmed')
-    expect(view?.supportLabel).toBe('支持未确认')
+    expect(view?.supportLabel).toBe('未确认')
     expect(view?.supportTone).toBe('warning')
     expect(view?.compatibility).toContain('不得宣称支持')
     expect(view?.readOnlyNote).toContain('writeAllowed=false')

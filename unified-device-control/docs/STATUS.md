@@ -2,9 +2,9 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S6-R1 完成：首个真实设备能力验证通过并接入应用**（ATK RS7 RGB 回报率：读取→写入→回读→关闭重开接口重读→恢复原值）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口 |
-| 更新时间 | 2026-12-19（S6-R1 执行完成） |
-| 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write` IPC 与设备详情页“回报率（真实设备）”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`；`pnpm test` **96/96**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`hid:discover` 通过；鼠标 Z1 仍休眠离线；详见 `docs/s6-evidence/keyboard-hid-lighting-protocol.md` §7 |
+| 当前阶段 | **S6-R1 真实能力验证完成 + 界面简洁化**（ATK RS7 RGB 回报率真实读取/写入并接入设备详情；全站按《UI 简洁性与文案规范》移除实现说明与重复文案，诊断/演示控制收敛到「诊断」页）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口 |
+| 更新时间 | 2026-12-19（S6-R1 + UI 简洁化） |
+| 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write`/`keyboard:lighting-read` IPC 与设备详情页“回报率”“灯光”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`。随后整理全部页面文案与信息层级：去掉实现细节、证据与长说明，状态改为短标签，原「设置与诊断」拆为「设置」+「诊断」；`pnpm test` **98/98**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`ui:routes-smoke`（9 页逐页加载，0 控制台错误）、`hid:discover` 通过；鼠标 Z1 仍休眠离线；详见 `docs/s6-evidence/keyboard-hid-lighting-protocol.md` §7 |
 | 下一阶段 | 鼠标 Z1 唤醒后按既有受控入口做 E3/E4；之后进入配置档案/自动保存/同步状态、适配器体系、资源中心与平台基础能力（托盘/自启动/多语言） |
 
 ## 各阶段实测结果
@@ -220,6 +220,19 @@
 | 测试/门禁 | `pnpm test` **79/79**（14 文件）；typecheck / lint / build / smoke 通过；`pnpm hub:open-smoke` 独立窗口 ok=true（loading→ready→idle）；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown，全部 `writeAllowed=false` |
 | 截图 | 修改前（嵌入错误方案）`tools/ui-recon/kmhub-atk-final.png`；修改后自绘主界面 `tools/ui-recon/kmhub-own-main.png`、展开侧栏 `kmhub-own-expanded.png`、独立 Hub 入口 `kmhub-own-hub.png`、独立官方窗口 `kmhub-own-hub-window.png`、设备详情 `kmhub-own-detail.png`（本地） |
 | 边界 | 未修改 S6 HID 协议；`writeAllowed=false` 未改；未做 ATK 桌面客户端自动拉起（未确认安全启动契约）；原厂 Hub 仍由官方页面负责参数写入；旧嵌入文档 `docs/ATK-UI-REFACTOR.md` 已标注历史 |
+
+## UI 简洁化与文案规范落地（2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 原则 | 只展示设备、功能、数值与状态；去掉 HID/IPC/协议/证据/实现过程等开发者信息；辅助说明默认隐藏（Tooltip/诊断页） |
+| 首页 / 设备卡片 | 标题「我的设备」；移除说明段落、只读提示与页脚；卡片只留品牌 Logo、产品图、类型、名称、状态、原厂 Hub 按钮 |
+| 设备详情 | 「回报率」卡片（状态「写入已验证」、当前值、档位、写入并回读/刷新、短状态）；「灯光」卡片（只读，模式/速度/颜色/亮度原始值）；信息卡精简为型号/品牌/类型/状态/连接方式/原厂 Hub/上次发现；移除官方资源说明与长解释 |
+| 设备库 | 仅显示鼠标/键盘；列表为名称+状态标签+Hub 操作；右侧仅原厂 Hub 注册表；移除 VID/PID、证据、兼容性图例、警告段落 |
+| 原厂 Hub | 入口页只保留品牌、地址、打开/浏览器/重载/关闭、运行状态与支持型号；移除隔离/边界/回退说明卡片 |
+| 设置 / 诊断 | 「设置」仅外观（主题/语言）、启动与行为（标注暂未开放）、关于；设备扫描、诊断信息、演示控制移入新「诊断」页 |
+| 演示页 | 统一加「演示数据」标签；移除 typed IPC/Mock 传输/Main 能力定义等文案；布局/状态/能力卡片精简 |
+| 验证 | `ui:routes-smoke` 9 页全部加载且 0 控制台错误；`keyboard:ui-smoke` 通过（回报率 1000 Hz、灯光只读数据）；`pnpm test` 98/98；18 张 1440×900 截图（`tools/ui-simplify-shots`，本地） |
 
 ## S6-R1 首个真实设备能力验证（2026-12-19）
 

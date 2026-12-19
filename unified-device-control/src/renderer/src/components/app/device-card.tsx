@@ -127,9 +127,6 @@ export function DeviceCard({
               上次发现 {formatLastSeen(item.lastSeenAt)}
             </span>
           )}
-          {item.connection === 'connected' && (
-            <span className="ml-auto truncate text-[11px] text-ink-3">HID 只读发现</span>
-          )}
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-line/70 pt-3">

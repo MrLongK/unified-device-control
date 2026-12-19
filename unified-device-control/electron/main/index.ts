@@ -46,6 +46,7 @@ const isS6KeyboardProbeMode = process.argv.includes('--s6-keyboard-probe')
 const s6KeyboardVerifyArg = process.argv.find((item) => item.startsWith('--s6-keyboard-verify='))
 const isS6KeyboardVerifyMode = s6KeyboardVerifyArg !== undefined
 const isKeyboardUiSmokeMode = process.argv.includes('--keyboard-ui-smoke')
+const isUiRoutesSmokeMode = process.argv.includes('--ui-routes-smoke')
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
 const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
@@ -469,8 +470,8 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
             const heading = Array.from(document.querySelectorAll('h3')).find((el) => (el.textContent || '').trim() === title)
             return heading ? heading.parentElement?.parentElement?.parentElement ?? null : null
           }
-          const card = findCard('回报率（真实设备）')
-          const lightingCard = findCard('灯光状态（只读）')
+          const card = findCard('回报率')
+          const lightingCard = findCard('灯光')
           const status = document.querySelector('[role="status"]')
           const buttons = Array.from(document.querySelectorAll('button')).filter((b) => /Hz$/.test(b.textContent || '')).map((b) => ({
             label: (b.textContent || '').trim(),
@@ -511,9 +512,10 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
     const lightingOk =
       state.hasLighting &&
       state.lightingText.includes('读取成功') &&
-      state.lightingText.includes('0x04') &&
+      state.lightingText.includes('模式') &&
+      state.lightingText.includes('127') &&
       state.lightingText.includes('255, 0, 0') &&
-      state.lightingText.includes('仅只读')
+      state.lightingText.includes('只读')
     const ok =
       state.hasSection &&
       state.hasRate &&
@@ -535,6 +537,63 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
   app.quit()
 }
 
+
+/**
+ * 全页面回归 smoke：逐页在真实渲染进程中加载并检查标题；收集控制台错误。
+ * 仅用于验证界面可用性，不触发任何设备写入。
+ */
+async function runUiRoutesSmokeMode(): Promise<void> {
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const consoleErrors: string[] = []
+  window.webContents.on('console-message', (details) => {
+    if (details.level === 'error') consoleErrors.push(details.message)
+  })
+  const expectations: Array<[string, string]> = [
+    ['devices', '我的设备'],
+    ['device', '设备详情'],
+    ['library', '设备库'],
+    ['hub', '原厂 Hub'],
+    ['settings', '外观'],
+    ['diagnostics', '设备扫描'],
+    ['mouse', '鼠标控制'],
+    ['keyboard', '磁轴键盘'],
+    ['profiles', '配置中心'],
+  ]
+  const results: Array<{ route: string; ok: boolean; text: string; error?: string }> = []
+  let exitCode = 0
+  try {
+    for (const [route, expected] of expectations) {
+      await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route, theme: 'dark' } })
+      await pause(1100)
+      let text = ''
+      try {
+        text = String(await window.webContents.executeJavaScript('document.body.innerText', true))
+      } catch {
+        text = ''
+      }
+      const ok = text.includes(expected)
+      results.push({
+        route,
+        ok,
+        text: text.replace(/\s+/g, ' ').slice(0, 100),
+        ...(ok ? {} : { error: `缺少“${expected}”` }),
+      })
+    }
+  } catch (error) {
+    exitCode = 2
+    consoleErrors.push(describeError(error).message)
+  } finally {
+    runtime.hid.stop()
+    if (!window.isDestroyed()) window.destroy()
+  }
+  const ok = results.every((item) => item.ok) && consoleErrors.length === 0 && results.length === expectations.length
+  process.stdout.write(`UI_ROUTES_SMOKE=${JSON.stringify({ ok, results, consoleErrors }, null, 2)}\n`)
+  if (!ok && exitCode === 0) exitCode = 1
+  app.exit(exitCode)
+}
 
 async function runHubProbeMode(): Promise<void> {
   const outArg = readArg('hub-probe-out')
@@ -650,6 +709,7 @@ async function runCaptureMode(): Promise<void> {
     'library',
     'hub',
     'settings',
+    'diagnostics',
   ].filter((page) => !onlyPages || onlyPages.includes(page))
 
   for (const size of sizes) {
@@ -701,6 +761,10 @@ void app.whenReady().then(async () => {
   }
   if (isKeyboardUiSmokeMode) {
     await runKeyboardUiSmokeMode()
+    return
+  }
+  if (isUiRoutesSmokeMode) {
+    await runUiRoutesSmokeMode()
     return
   }
   if (isHubProbeMode) {

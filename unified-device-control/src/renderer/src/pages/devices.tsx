@@ -1,8 +1,8 @@
-import { ExternalLink, Loader2, ShieldCheck } from 'lucide-react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import type { DeviceShowcaseItem } from '@shared/contracts'
 import { DeviceCard } from '../components/app/device-card'
 import { Button } from '../components/ui/button'
-import { DEVICE_CONNECTION_META, HUB_PHASE_META, hubDisplayName } from '../lib/hub-view'
+import { HUB_PHASE_META } from '../lib/hub-view'
 import { useHubStore } from '../state/hub-store'
 
 export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string) => void }): React.JSX.Element {
@@ -50,20 +50,13 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-ink-3">
             <span className="h-px w-5 bg-accent" />
-            KM HUB · DEVICES
+            设备
           </div>
           <h1 className="mt-2 text-[30px] font-semibold tracking-[-0.035em] text-ink">我的设备</h1>
-          <p className="mt-2 max-w-[620px] text-caption leading-5 text-ink-3">
-            仅展示鼠标与键盘；名称、产品图和品牌 Logo 来自原厂 Hub 官方资源，连接状态来自 KM Hub 自己的 HID 只读发现。
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-pill border border-line/80 bg-surface/60 px-3 py-1.5 text-[11px] text-ink-2">
-            <ShieldCheck className="size-3.5 text-success" />
-            HID 只读发现
-          </span>
           <span className="inline-flex items-center rounded-pill border border-line/80 bg-surface/60 px-3 py-1.5 text-[11px] text-ink-3">
-            {devices.length} 台鼠标 / 键盘
+            {devices.length} 台设备
           </span>
           <Button
             type="button"
@@ -71,7 +64,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
             variant="primary"
             disabled={primaryBusy || !primaryHub || opening}
             onClick={openPrimaryHub}
-            title={activeHubState?.message ?? (primaryHub ? phaseMeta.label : undefined)}
+            title={primaryHub ? phaseMeta.label : undefined}
           >
             {opening ? (
               <Loader2 className="size-3.5 animate-spin" aria-hidden />
@@ -100,9 +93,9 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
         </div>
       ) : devices.length === 0 ? (
         <div className="rounded-[22px] border border-dashed border-line bg-surface/50 px-6 py-16 text-center">
-          <p className="text-body font-medium text-ink">暂未发现鼠标或键盘</p>
+          <p className="text-body font-medium text-ink">暂未发现设备</p>
           <p className="mx-auto mt-2 max-w-[420px] text-caption leading-5 text-ink-3">
-            请连接设备后重试；KM Hub 只进行 HID 只读发现，不会打开设备接口或发送写入报文。
+            请连接键盘或鼠标后重试。
           </p>
         </div>
       ) : (
@@ -121,18 +114,6 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
           ))}
         </div>
       )}
-
-      <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-5 text-ink-3">
-        <span className="inline-flex items-center gap-1.5">
-          <span className={activeHubState?.phase === 'ready' ? 'text-success' : 'text-ink-3'}>{hubDisplayName(primaryHub ?? { brand: 'ATK', name: 'HUB' })}</span>
-          <span>·</span>
-          <span>{phaseMeta.label}</span>
-        </span>
-        <span>·</span>
-        <span>连接状态：{devices.length > 0 ? DEVICE_CONNECTION_META[devices[0]?.connection ?? 'disconnected'].label : '无设备'}</span>
-        <span>·</span>
-        <span>未确认能力不对外宣称支持</span>
-      </div>
     </div>
   )
 }

@@ -11,6 +11,7 @@ import { MousePage } from './pages/mouse'
 import { KeyboardPage } from './pages/keyboard'
 import { ProfilesPage } from './pages/profiles'
 import { SettingsPage } from './pages/settings'
+import { DiagnosticsPage } from './pages/diagnostics'
 
 function renderPage(
   route: RouteId,
@@ -35,6 +36,8 @@ function renderPage(
       return <ProfilesPage />
     case 'settings':
       return <SettingsPage />
+    case 'diagnostics':
+      return <DiagnosticsPage />
   }
 }
 

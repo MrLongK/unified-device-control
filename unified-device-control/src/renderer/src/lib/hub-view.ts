@@ -42,19 +42,19 @@ export interface RealDeviceView {
 
 export const IDENTITY_STATUS_LABEL: Record<IdentityResult['status'], { label: string; tone: HubTone }> = {
   confirmed: { label: '已确认', tone: 'success' },
-  identified: { label: '已识别（只读）', tone: 'accent' },
+  identified: { label: '已识别', tone: 'accent' },
   ambiguous: { label: '待选择型号', tone: 'warning' },
-  unknown: { label: '未识别（只读）', tone: 'outline' },
+  unknown: { label: '未识别', tone: 'outline' },
 }
 
 export const SUPPORT_LEVEL_LABEL: Record<HubModelSupport['level'], { label: string; tone: HubTone }> = {
-  'webhid-filter-present': { label: '官方过滤器已登记', tone: 'accent' },
-  unconfirmed: { label: '支持未确认', tone: 'warning' },
+  'webhid-filter-present': { label: '兼容', tone: 'accent' },
+  unconfirmed: { label: '未确认', tone: 'warning' },
 }
 
 export const EMBED_STATE_LABEL: Record<HubEntry['embed']['state'], { label: string; tone: HubTone }> = {
-  verified: { label: '已核验可内嵌', tone: 'success' },
-  'fallback-only': { label: '仅系统浏览器回退', tone: 'warning' },
+  verified: { label: '可内嵌', tone: 'success' },
+  'fallback-only': { label: '浏览器打开', tone: 'warning' },
 }
 
 export const LOCAL_SERVICE_STATUS_LABEL: Record<HubEntry['localServices'][number]['status'], { label: string; tone: HubTone }> = {
@@ -65,9 +65,9 @@ export const LOCAL_SERVICE_STATUS_LABEL: Record<HubEntry['localServices'][number
 
 export const HUB_PHASE_META: Record<HubViewState['phase'], { label: string; tone: 'neutral' | 'accent' | 'success' | 'warning' }> = {
   idle: { label: '未打开', tone: 'neutral' },
-  loading: { label: '加载中', tone: 'accent' },
-  ready: { label: '已加载', tone: 'success' },
-  fallback: { label: '系统浏览器回退', tone: 'warning' },
+  loading: { label: '打开中', tone: 'accent' },
+  ready: { label: '已打开', tone: 'success' },
+  fallback: { label: '浏览器打开', tone: 'warning' },
 }
 
 export function formatHex4(value: number | undefined): string {
@@ -117,7 +117,7 @@ export function toRealDeviceView(
     candidate?.displayName ??
     (identity.status === 'ambiguous'
       ? `待选择型号（${identity.candidates.length} 个候选）`
-      : discoveredProduct ?? '未识别 HID 设备')
+      : discoveredProduct ?? '未识别设备')
   const brand = candidate?.brand ?? discoveredManufacturer ?? '未知厂商'
   const vendorHex = parsed?.vendorHex ?? formatHex4(discovery?.vendorId)
   const productHex = parsed?.productHex ?? formatHex4(discovery?.productId)
@@ -199,17 +199,17 @@ export const DEVICE_CONNECTION_META: Record<
   connected: {
     label: '已连接',
     tone: 'success',
-    hint: '当前 KM Hub HID 只读枚举中存在该设备',
+    hint: '当前已连接',
   },
   sleeping: {
     label: '休眠',
     tone: 'warning',
-    hint: 'KM Hub 此前发现过该无线型号，当前 HID 枚举中未出现；按发现历史推断为休眠',
+    hint: '此前发现过，当前未连接',
   },
   disconnected: {
     label: '未连接',
     tone: 'neutral',
-    hint: '当前 HID 只读枚举中未发现该型号；从未发现的型号显示为未连接',
+    hint: '当前未连接',
   },
 }
 

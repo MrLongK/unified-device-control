@@ -1,4 +1,4 @@
-import { Info, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { Badge } from '../components/ui/badge'
 import { Input } from '../components/ui/input'
 import { Segmented, SegmentedItem, Tabs } from '../components/ui/tabs'
@@ -12,6 +12,16 @@ import { useDeviceStore } from '../state/device-store'
 import { formatNumber } from '../lib/utils'
 
 const DPI_PRESETS = [800, 1600, 3200, 6400]
+
+const SUPPORT_LABEL: Record<string, string> = {
+  discovered: '已发现',
+  identified: '已识别',
+  connected: '已连接',
+  readable: '可读取',
+  writable: '可写入',
+  readback_verified: '回读已验证',
+  onboard_saved: '已保存',
+}
 
 export function MousePage(): React.JSX.Element {
   const { devices, mouseKey, mouseDraft, setMouseDraft, applyMouse, mouseFeedback, capabilityOf, valueOf } = useDeviceStore()
@@ -28,9 +38,9 @@ export function MousePage(): React.JSX.Element {
 
   if (!device) {
     return (
-      <PageShell title="鼠标控制" description="未发现可用鼠标设备">
-        <SectionCard title="无设备" description="Mock 服务没有返回已连接的鼠标">
-          <p className="text-caption text-ink-3">请在设置页把「Nova X1」重新连接（Mock 开关）后重试。</p>
+      <PageShell title="鼠标控制" actions={<Badge tone="warning">演示数据</Badge>}>
+        <SectionCard title="无设备">
+          <p className="text-caption text-ink-3">请连接鼠标，或在诊断页切换演示设备状态后重试。</p>
         </SectionCard>
       </PageShell>
     )
@@ -41,12 +51,9 @@ export function MousePage(): React.JSX.Element {
   return (
     <PageShell
       title="鼠标控制"
-      description="DPI 与回报率通过 typed IPC 写入 Mock 设备，并按回读结果落地状态。"
       actions={
         <>
-          <Badge tone={device.supportStatus === 'readback_verified' ? 'success' : 'neutral'}>
-            {device.supportStatus === 'readback_verified' ? '回读已验证' : device.supportStatus}
-          </Badge>
+          <Badge tone="warning">演示数据</Badge>
           <Badge tone="neutral">{device.brand}</Badge>
         </>
       }
@@ -55,7 +62,6 @@ export function MousePage(): React.JSX.Element {
         <div className="col-span-12 space-y-5 xl:col-span-8">
           <SectionCard
             title="DPI"
-            description={`范围 ${dpiCap?.min ?? 400}–${dpiCap?.max ?? 6400}，步进 ${dpiCap?.step ?? 100}（来自 Main 能力定义）`}
             action={<Badge tone="accent">目标 {formatNumber(mouseDraft.dpi)}</Badge>}
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -69,7 +75,7 @@ export function MousePage(): React.JSX.Element {
                 </button>
               ))}
               <span className="ml-auto text-[11px] text-ink-3">
-                设备回读：<span className="tabular text-ink">{typeof dpiReadback === 'number' ? formatNumber(dpiReadback) : '—'}</span> DPI
+                当前 <span className="tabular text-ink">{typeof dpiReadback === 'number' ? formatNumber(dpiReadback) : '—'}</span> DPI
               </span>
             </div>
             <div className="mt-4 flex items-center gap-3">
@@ -92,7 +98,7 @@ export function MousePage(): React.JSX.Element {
             </div>
           </SectionCard>
 
-          <SectionCard title="回报率" description="设备侧档位由能力定义提供；高于 1000 Hz 需 USB 直连">
+          <SectionCard title="回报率">
             <Tabs value={String(mouseDraft.polling)} onValueChange={(value) => setMouseDraft({ polling: Number(value) })}>
               <Segmented>
                 {options.map((hz) => (
@@ -100,41 +106,37 @@ export function MousePage(): React.JSX.Element {
                 ))}
               </Segmented>
             </Tabs>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <StatTile label="目标值" value={formatNumber(mouseDraft.polling)} unit="Hz" tone="accent" />
-              <StatTile label="回读值" value={typeof pollingReadback === 'number' ? formatNumber(pollingReadback) : '—'} unit="Hz" tone="success" hint="最近一次读取" />
+              <StatTile label="回读值" value={typeof pollingReadback === 'number' ? formatNumber(pollingReadback) : '—'} unit="Hz" tone="success" />
               <StatTile label="连接方式" value={device.connection.split('·')[0]?.trim() ?? device.connection} />
-              <StatTile label="链路" value="IPC · Mock" hint="无真实 HID 访问" />
             </div>
           </SectionCard>
 
-          <SectionCard title="按键映射" description="映射能力当前为只读且未验证，界面不提供写入入口" action={<Badge tone="outline">只读</Badge>}>
+          <SectionCard title="按键映射" action={<Badge tone="outline">只读</Badge>}>
             {mappingRows.length > 0 ? (
               mappingRows.map(([slot, action], index) => (
                 <ParameterRow
                   key={`${slot ?? 'slot'}-${index}`}
                   label={slot ?? `slot-${index}`}
-                  description="来自设备读取值（Mock）"
                   control={<Badge tone="neutral">{action ?? '—'}</Badge>}
                 />
               ))
             ) : (
-              <p className="text-caption text-ink-3">没有可用的映射读取结果</p>
+              <p className="text-caption text-ink-3">暂无映射</p>
             )}
           </SectionCard>
 
-          <WriteBar feedback={mouseFeedback} onApply={() => void applyMouse()} applyLabel="写入 DPI 与回报率并回读" />
+          <WriteBar feedback={mouseFeedback} onApply={() => void applyMouse()} applyLabel="写入并回读" />
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-4">
-          <SectionCard title="设备信息" description="来自 IPC 的 DeviceSummary">
+          <SectionCard title="设备信息">
             <div className="space-y-2.5 text-caption">
               {[
-                ['设备键', device.deviceKey],
                 ['型号', device.model],
                 ['连接', device.connection],
-                ['支持状态', device.supportStatus],
-                ['能力数', String(device.capabilities.length)],
+                ['状态', SUPPORT_LABEL[device.supportStatus] ?? device.supportStatus],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between gap-3">
                   <span className="text-ink-3">{label}</span>
@@ -144,24 +146,19 @@ export function MousePage(): React.JSX.Element {
             </div>
           </SectionCard>
 
-          <SectionCard title="未验证能力" description="只读展示；写入入口保持锁定" action={<Badge tone="outline">锁定</Badge>}>
+          <SectionCard title="未验证能力" action={<Badge tone="outline">暂不支持写入</Badge>}>
             <ul className="space-y-2.5">
               {unverified.length > 0 ? unverified.map((capability) => (
                 <li key={capability?.id} className="flex items-start gap-2 rounded-[10px] border border-line/70 bg-surface-2/50 px-3 py-2">
                   <Lock className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
                   <div>
                     <p className="text-caption text-ink-2">{capability?.label}</p>
-                    <p className="text-[11px] text-ink-3">{capability?.access === 'read-only' ? '只读能力' : '缺少验证证据'}</p>
+                    <p className="text-[11px] text-ink-3">{capability?.access === 'read-only' ? '只读' : '未验证'}</p>
                   </div>
                 </li>
-              )) : <li className="text-caption text-ink-3">无未验证能力</li>}
+              )) : <li className="text-caption text-ink-3">无</li>}
             </ul>
           </SectionCard>
-
-          <div className="flex items-start gap-2 rounded-[14px] border border-line bg-surface-2/60 px-3.5 py-3 text-caption text-ink-2">
-            <Info className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
-            <p>本页为 Mock 参数演示，写入只作用于 Mock 传输层；真实设备写入仅在设备详情页对已验证能力开放（当前：RS7 回报率），并强制回读。</p>
-          </div>
         </div>
       </div>
     </PageShell>

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Keyboard, Mouse, PanelLeftClose, PanelLeftOpen, ShieldCheck } from 'lucide-react'
+import { Keyboard, Mouse, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useHubStore } from '../state/hub-store'
 import { DEVICE_CONNECTION_META } from '../lib/hub-view'
 import { ROUTES, type RouteDef, type RouteId } from './routes'
@@ -194,7 +194,7 @@ export function Sidebar({
         {expanded && legacyRoutes.length > 0 && (
           <>
             <p className="px-3 pb-1.5 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">
-              参数演示（Mock）
+              功能演示
             </p>
             <ul className="space-y-1">
               {legacyRoutes.map((item) => (
@@ -247,20 +247,8 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className={cn('border-t border-line/60 px-2 py-3', expanded ? '' : 'flex justify-center')}>
-        {expanded ? (
-          <div className="px-2 text-[10px] leading-[16px] text-ink-3">
-            <div className="flex items-center gap-1.5 text-ink-2">
-              <ShieldCheck className="size-3.5 text-success" />
-              HID 只读发现
-            </div>
-            <p className="mt-1">参数调整交还原厂 Hub · v0.1.0</p>
-          </div>
-        ) : (
-          <span title="HID 只读发现 · 参数调整交还原厂 Hub">
-            <ShieldCheck className="size-4 text-success" />
-          </span>
-        )}
+      <div className="border-t border-line/60 px-3 py-3">
+        <p className="text-[10px] text-ink-3">{expanded ? 'KM Hub v0.1.0' : 'v0.1'}</p>
       </div>
     </aside>
   )

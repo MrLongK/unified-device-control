@@ -24,6 +24,7 @@
     "s6:mouse-probe": "electron . --s6-mouse-probe",
     "s6:keyboard-probe": "electron . --s6-keyboard-probe",
     "keyboard:ui-smoke": "electron . --keyboard-ui-smoke",
+    "ui:routes-smoke": "electron . --ui-routes-smoke",
     "smoke": "electron . --smoke",
     "hub:probe": "electron . --hub-probe",
     "hub:open-smoke": "electron . --hub-open-smoke",

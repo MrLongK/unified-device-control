@@ -71,6 +71,7 @@ export const capabilityIdSchema = z.enum([
   'mouse.dpi',
   'mouse.polling_rate',
   'mouse.button_mapping',
+  'keyboard.polling_rate',
   'keyboard.actuation',
   'keyboard.rapid_trigger',
   'keyboard.dks',
@@ -447,6 +448,28 @@ export const deviceShowcaseItemSchema = z
 export type DeviceShowcaseItem = z.infer<typeof deviceShowcaseItemSchema>
 export const deviceShowcaseSchema = z.array(deviceShowcaseItemSchema)
 
+/** S6-R1：键盘灯光只读状态（effect 名称与 speed/brightness 量纲未确认，仅透传设备回读值）。 */
+export const keyboardLightingStateSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    effect: z.number().int().min(0).max(255),
+    speed: z.number().int().min(0).max(255),
+    color: z
+      .object({
+        r: z.number().int().min(0).max(255),
+        g: z.number().int().min(0).max(255),
+        b: z.number().int().min(0).max(255),
+      })
+      .strict(),
+    brightness: z.number().int().min(0).max(255),
+    readAt: z.string(),
+    readOnly: z.literal(true),
+    note: z.string(),
+  })
+  .strict()
+
+export type KeyboardLightingState = z.infer<typeof keyboardLightingStateSchema>
+
 /** IPC 通道常量集中定义；Renderer 不得拼接任意 channel 字符串。 */
 export const IpcChannel = {
   appInfo: 'app:info',
@@ -473,6 +496,9 @@ export const IpcChannel = {
   hubOpenExternal: 'hub:open-external',
   hubClose: 'hub:close',
   hubStateChangedEvent: 'events:hub-state-changed',
+  keyboardRateRead: 'keyboard:rate-read',
+  keyboardRateWrite: 'keyboard:rate-write',
+  keyboardLightingRead: 'keyboard:lighting-read',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

@@ -194,7 +194,7 @@ export function Sidebar({
         {expanded && legacyRoutes.length > 0 && (
           <>
             <p className="px-3 pb-1.5 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">
-              S6 冻结演示
+              参数演示（Mock）
             </p>
             <ul className="space-y-1">
               {legacyRoutes.map((item) => (

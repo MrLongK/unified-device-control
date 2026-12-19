@@ -160,7 +160,7 @@ export function MousePage(): React.JSX.Element {
 
           <div className="flex items-start gap-2 rounded-[14px] border border-line bg-surface-2/60 px-3.5 py-3 text-caption text-ink-2">
             <Info className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
-            <p>S3 写入只在 Mock 传输层生效；真实写入将在 S6 依据已验证协议执行，并强制回读。</p>
+            <p>本页为 Mock 参数演示，写入只作用于 Mock 传输层；真实设备写入仅在设备详情页对已验证能力开放（当前：RS7 回报率），并强制回读。</p>
           </div>
         </div>
       </div>

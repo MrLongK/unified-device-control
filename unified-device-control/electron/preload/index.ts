@@ -20,6 +20,7 @@ import type {
   HubEntry,
   HubViewState,
   IdentityResult,
+  KeyboardLightingState,
   MockScenario,
   ReadCapabilityInput,
   WriteAndVerifyResult,
@@ -89,6 +90,12 @@ const deviceAPI = {
       ipcRenderer.removeListener(IpcChannel.deviceChangedEvent, handler)
     }
   },
+  readKeyboardReportRate: (deviceKey: string): Promise<CapabilityValue> =>
+    ipcRenderer.invoke(IpcChannel.keyboardRateRead, { deviceKey }) as Promise<CapabilityValue>,
+  writeKeyboardReportRate: (input: WriteCapabilityInput): Promise<WriteAndVerifyResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardRateWrite, input) as Promise<WriteAndVerifyResult>,
+  readKeyboardLighting: (deviceKey: string): Promise<KeyboardLightingState> =>
+    ipcRenderer.invoke(IpcChannel.keyboardLightingRead, { deviceKey }) as Promise<KeyboardLightingState>,
   mock: {
     setScenario: (scenario: MockScenario): Promise<void> =>
       ipcRenderer.invoke(IpcChannel.mockSetScenario, scenario) as Promise<void>,

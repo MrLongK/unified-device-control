@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S6 解冻，恢复“自研统一控制”主线（负责人 2026-12-19 选项 B）**；S0–S5 保留；S7 原厂 Hub 隔离窗口保留为补充/回退入口；自绘主界面与独立 Hub 窗口已交付 |
-| 更新时间 | 2026-12-19（选项 B 方向决定） |
-| 阶段结论 | 负责人选择选项 B：恢复自研统一控制，S6 解冻，原厂 Hub 回归补充/回退定位。本次复跑：typecheck/lint/build/smoke 通过，`pnpm test` **79/79**（14 文件），`hid:discover` 6 设备/23 接口只读，`identity:map` 3 identified + 3 unknown 全部 `writeAllowed=false`，`s6:mouse-probe` 鼠标离线（online=false）；本次变更仅文档，无代码改动、无真实写入；详见 `docs/STATUS-REPORT-2026-12-19.md` |
-| 下一阶段 | 待负责人确认 `docs/S6-R1-PLAN.md`（键盘 RS7 回报率：协议模块 + 只读 E3 → 受控 E4）；鼠标 Z1 待唤醒后继续 |
+| 当前阶段 | **S6-R1 完成：首个真实设备能力验证通过并接入应用**（ATK RS7 RGB 回报率：读取→写入→回读→关闭重开接口重读→恢复原值）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口 |
+| 更新时间 | 2026-12-19（S6-R1 执行完成） |
+| 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write` IPC 与设备详情页“回报率（真实设备）”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`；`pnpm test` **96/96**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`hid:discover` 通过；鼠标 Z1 仍休眠离线；详见 `docs/s6-evidence/keyboard-hid-lighting-protocol.md` §7 |
+| 下一阶段 | 鼠标 Z1 唤醒后按既有受控入口做 E3/E4；之后进入配置档案/自动保存/同步状态、适配器体系、资源中心与平台基础能力（托盘/自启动/多语言） |
 
 ## 各阶段实测结果
 
@@ -41,7 +41,7 @@
 | --- | --- |
 | 远端 | `git@github.com:MrLongK/unified-device-control.git`（origin / main，公开） |
 | 认证 | SSH ed25519（指纹 `SHA256:XR2601zX0/TnedzRmmzlxzOwzhrq6fvGwjiezqazhsg`） |
-| 当前 main | `ab3df7539a9212058acdc7c2f01f80bced64367c`（2026-12-19 实测；跟踪文件 119 个，公开内容以 `git ls-files` 为准） |
+| 当前 main | 以 `git ls-remote origin refs/heads/main` 为准（2026-12-19 实测已含 S6-R1 提交；见 commit 记录） |
 | 不公开（仅本地） | 合同 docx、合同提取文本（`docs/reference`）、`docs/S0-PLAN.md`、`docs/HARDWARE-TEST-LOG.md`、`docs/screenshots`、`tools/` |
 | 完整历史归档 | 本地 tag `archive/full-2026-12-16`（= `1a9da57`，含 7 个提交，**不推送**） |
 | 历史重写 | 2026-12-16 用 `--force-with-lease` 重写 main；远端旧对象在 GitHub GC/缓存清理前可能仍可被直接 sha 访问，如需彻底不可见应转私有 |
@@ -220,6 +220,16 @@
 | 测试/门禁 | `pnpm test` **79/79**（14 文件）；typecheck / lint / build / smoke 通过；`pnpm hub:open-smoke` 独立窗口 ok=true（loading→ready→idle）；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown，全部 `writeAllowed=false` |
 | 截图 | 修改前（嵌入错误方案）`tools/ui-recon/kmhub-atk-final.png`；修改后自绘主界面 `tools/ui-recon/kmhub-own-main.png`、展开侧栏 `kmhub-own-expanded.png`、独立 Hub 入口 `kmhub-own-hub.png`、独立官方窗口 `kmhub-own-hub-window.png`、设备详情 `kmhub-own-detail.png`（本地） |
 | 边界 | 未修改 S6 HID 协议；`writeAllowed=false` 未改；未做 ATK 桌面客户端自动拉起（未确认安全启动契约）；原厂 Hub 仍由官方页面负责参数写入；旧嵌入文档 `docs/ATK-UI-REFACTOR.md` 已标注历史 |
+
+## S6-R1 首个真实设备能力验证（2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | `rs7-keyboard-protocol/adapter/transport`、`control/keyboard-control.ts`、CLI `--s6-keyboard-probe` / `--s6-keyboard-verify=<hz> --confirm-write`、IPC `keyboard:rate-read`/`keyboard:rate-write`/`keyboard:lighting-read`、设备详情页“回报率（真实设备）”与“灯光状态（只读）”卡片、`keyboard:ui-smoke` |
+| E3（只读） | RS7 回报率 GET → `02 96 22 01 ...` = 1000 Hz；灯光 GET → `08 41 04 00 7f ff 00 00 64 ...`（effect=4, speed=127, RGB 255/0/0, brightness=100） |
+| E4（受控写入） | `--s6-keyboard-verify=2000 --confirm-write`：before 1000 → 写 `03 96 22 02` → 回读 2000 → 关闭重开接口重读 2000 → 写 `03 96 22 01` 恢复 → 回读 1000；`verified=true`；复跑前一次因重枚举失败，加回读自动重开重试后通过；详见证据文档 §7 |
+| 门禁 | typecheck/lint/build/smoke 通过；`pnpm test` **98/98**（16 文件）；`keyboard:ui-smoke` ok=true（真实读到回报率 1000 Hz 与灯光 effect=4/speed=127/RGB 255,0,0/brightness=100）；`hid:discover` 6 设备/23 接口只读；`s6:mouse-probe` 鼠标 online=false 仍阻塞 |
+| 边界 | 仅 `keyboard.polling_rate` 与 RS7 升级；灯光写入、断电阻留、其它档位逐档、鼠标与其它型号均未验证；`identity/evidence.ts` 的 RS7 `writeAllowed=true` 仅表示已验证能力可写 |
 
 ## 方向决定：恢复自研统一控制（选项 B，2026-12-19）
 

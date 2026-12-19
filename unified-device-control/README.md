@@ -2,7 +2,7 @@
 
 > 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
-跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；KM Hub 自绘 ATK 风格主界面与独立原厂 Hub 入口完成（已撤销 Web 嵌入主界面方案）**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[UI 纠偏说明](docs/ATK-UI-OWN-MAIN.md)、[历史重构记录](docs/ATK-UI-REFACTOR.md)）。2026-12-19 负责人选择选项 B：恢复“自研统一控制”主线，S6 解冻；原厂 Hub 独立窗口保留为补充/回退入口（见 [docs/S6-R1-PLAN.md](docs/S6-R1-PLAN.md)、[docs/STATUS-REPORT-2026-12-19.md](docs/STATUS-REPORT-2026-12-19.md)、[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)）。
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成；KM Hub 自绘 ATK 风格主界面与独立原厂 Hub 入口完成（已撤销 Web 嵌入主界面方案）**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)、[首页键鼠卡片](docs/HOME-DEVICE-CARDS.md)、[UI 纠偏说明](docs/ATK-UI-OWN-MAIN.md)、[历史重构记录](docs/ATK-UI-REFACTOR.md)）。2026-12-19 负责人选择选项 B：恢复“自研统一控制”主线，S6 解冻；**S6-R1 完成首个真实设备能力验证：ATK RS7 RGB 回报率（读取→写入→回读→重开接口重读→恢复原值，E3/E4 通过）并接入设备详情页；灯光状态可只读查看**。原厂 Hub 独立窗口保留为补充/回退入口（见 [docs/S6-R1-PLAN.md](docs/S6-R1-PLAN.md)、[docs/STATUS-REPORT-2026-12-19.md](docs/STATUS-REPORT-2026-12-19.md)、[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)、[证据 §7](docs/s6-evidence/keyboard-hid-lighting-protocol.md)）。
 
 ## 页面
 
@@ -40,6 +40,9 @@ pnpm hub:probe             # S7-B 官方 Hub 实测探测（ATK；产物写入 .
 pnpm hub:open-smoke        # 入口回归：preload→IPC→HubController 在独立窗口打开并关闭 ATK HUB
 pnpm capture               # 截图到 docs/screenshots（1280×800 全页）
 electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
+pnpm s6:keyboard-probe    # S6-R1：RS7 键盘只读探测（GET 回报率/灯光）
+pnpm keyboard:ui-smoke    # S6-R1：RS7 回报率界面回归（真实读取，不写入）
+electron . --s6-keyboard-verify=2000 --confirm-write  # S6-R1：受控回报率写入验证（写→回读→重开→恢复）
 ```
 
 ## 远端同步（GitHub）
@@ -71,8 +74,8 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 
 ## 安全边界
 
-- 只枚举，不打开接口，不发送 Feature/Output Report，不做探测性写入。
-- 未验证型号不进入写入路径；写入后必须回读确认。
+- 设备发现与身份识别只枚举，不打开协议接口、不做探测性写入。
+- 原生写入仅对已通过真实设备 E3/E4 验证的具体型号与能力开放（当前仅 ATK RS7 RGB 回报率）；写入后必须回读确认，不一致/失败时尝试恢复原值；未验证型号/能力保持只读。
 - Renderer 只能通过 `window.deviceAPI` 固定方法通信，契约由 Zod(strict) 校验；Renderer 禁止 import electron/node-hid/Node API（ESLint 强制）。
 - 官方 Hub 使用独立内存 Session + 独立 WebContentsView（无 preload/Node/私有 IPC）；WebHID 仅对白名单来源 `https://hub.atk.pro` 与 VID `0x373B` 放行，离开来源的导航阻断并回退系统浏览器；未通过内嵌验证（`embed.state=fallback-only`）时只使用系统浏览器外部打开。
 ## 阶段进度
@@ -85,5 +88,5 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S3 Mock 服务与 IPC | 完成（typed preload + Zod IPC + MockTransport/Adapter + 写入事务 + 设备事件） |
 | S4 真实 HID 只读发现 | 完成（23 接口 → 6 设备，4s 轮询差集） |
 | S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |
-| S6 真实设备协议研究 | **已解冻（2026-12-19 选项 B 恢复为主线）**；计划见 `docs/S6-R1-PLAN.md`，能力未验证前 `writeAllowed=false` 不变 |
+| S6 真实设备协议研究 | **S6-R1 完成**（2026-12-19 选项 B 解冻）：ATK RS7 RGB 回报率 E3/E4 通过并接入应用；鼠标 Z1 待唤醒；未验证能力保持只读 |
 | S7 统一入口 + 原厂 Hub | 完成（S7-A 冻结 / S7-B 验证 `embed.state=verified` / S7-C 界面接入 / S7-D 注册表与契约 / S7-E 回归验收；文档见 `docs/S7-*.md`） |

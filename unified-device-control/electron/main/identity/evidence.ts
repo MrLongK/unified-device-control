@@ -28,13 +28,14 @@ export const PROTOCOL_EVIDENCE: ProtocolEvidenceRecord[] = [
   },
   {
     modelId: 'atk.aero-rs7-rgb',
-    status: 'intake',
+    status: 'verified',
     sources: [
       'E1 静态协议定义（ATK HUB 3.2.35）：resources/main/app.asar!static/useDevice-DfJPRhcq.js（PK 灯光类 / zK 回报率类）',
-      'E2 抓包：v8/v9-hub2.pcapng 键盘中断 OUT 0x03 报告与 GET 回读（docs/s6-evidence/keyboard-hid-lighting-protocol.md）；本产品尚未主动读写验证',
+      'E2 抓包：v8/v9-hub2.pcapng 键盘中断 OUT 0x03 报告与 GET 回读（docs/s6-evidence/keyboard-hid-lighting-protocol.md）',
+      'E3/E4 本产品实测（2026-12-19，S6-R1）：RS7 回报率 1000→2000Hz 写入、回读、关闭重开接口重读、恢复 1000Hz 并回读；见同文档“本产品 E3/E4 记录”',
     ],
-    vectors: [],
-    note: '键盘灯光/回报率协议已解出（E1+E2）；effect 名称映射与量纲未确认，E3/E4 未做，writeAllowed 保持 false',
+    vectors: ['tests/rs7-keyboard-protocol.test.ts（E1/E2 固定向量 10 项）', 'tests/keyboard-control.test.ts（服务门禁与回读事务伪传输测试）'],
+    note: '仅 keyboard.polling_rate 经 E3+E4 验证；灯光协议已解出但 effect 名称/量纲未确认，不做写入；未做断电重连（onboard_saved 未验证）',
   },
   {
     modelId: 'atk.horizon',

@@ -39,7 +39,8 @@ describe('S5 型号解析（只读，不自动选候选）', () => {
     expect(result.modelId).toBe('atk.aero-rs7-rgb')
     expect(result.candidates[0]?.confidence).toBe('medium')
     expect(result.readOnly).toBe(true)
-    expect(result.writeAllowed).toBe(false)
+    // S6-R1（2026-12-19）：RS7 的 keyboard.polling_rate 已通过 E3+E4，写入门禁按能力开放
+    expect(result.writeAllowed).toBe(true)
   })
 
   it('同 VID 不同 PID 不会互相误判', () => {

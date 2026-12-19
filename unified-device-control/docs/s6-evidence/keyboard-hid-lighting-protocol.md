@@ -171,7 +171,7 @@ AU = [{ controller: kU, meta: { deviceType: KEYBOARD, solutionProvider: DUCKBREA
 - `brightness` 的量纲（抓包值 0x64=100；是百分比还是 0–255 比例，静态代码只透传，未验证）；`speed` 的方向/量纲同理。
 - `boxLight`（0x21）等其它灯光区域与具体硬件灯区的对应（如侧灯/Logo 灯）。
 - 每次灯光/回报率设置后 HUB 触发 USB 重枚举的具体机制（观察到 ABORT_PIPE + 新地址，未确认是设备复位还是 HUB 主动重开）。
-- 尚无本产品发起的 E3 读取验证 / E4 写入验证：**当前 `writeAllowed=false` 未改动，能力注册仍为空，未向任何真实设备写过一个字节**。后续若要做 E3/E4，仍需单独立项并在授权下进行。
+- ~~尚无本产品发起的 E3 读取验证 / E4 写入验证~~ → **2026-12-19 已由本产品完成回报率 E3/E4**（见 §7）；灯光写入仍未做；仅回报率能力升级，其它能力仍未验证。
 
 ## 6. 复现（只读）
 
@@ -186,3 +186,42 @@ tshark -r tools/atk-probe/capture/v8-hub2.pcapng `
 ```
 
 静态代码定位：从 `E:\Apps\ATK HUB\resources\main\app.asar` 只读提取 `static/useDevice-DfJPRhcq.js`，搜索 `GB.id_lighting_set_value`、`XB.lightInfo`、`PK=class`、`setLightConfig(e){const[t,a,n]=e.color`、`reportRateMap`、`productId:4164`。
+## 7. 本产品 E3/E4 记录（S6-R1，2026-12-19）
+
+> 工具版本：Electron 45.7.0 / node-hid 3.4.0；样机：ATK RS7 RGB（VID 0x373B / PID 0x1044，USB 有线）；协议集合 usagePage 0xFF60 / usage 0x61。证据等级：**E3 读取 + E4 写入/回读/重开接口/恢复**，均由本产品发起。
+
+### 7.1 E3 只读探测（`pnpm s6:keyboard-probe`，仅发送 GET 报告）
+
+| 项 | 发送报告 | 设备响应（32 字节原始帧） | 解析结果 |
+| --- | --- | --- | --- |
+| 回报率 | `02 96 22 00...` | `02 96 22 01 08 00 00 00 ... 00` | 1000 Hz |
+| 主灯光 | `08 41 00...` | `08 41 04 00 7f ff 00 00 64 00 ... 00` | effect=0x04，speed=0x7f，RGB=(255,0,0)，brightness=0x64 |
+
+- 报告长度与 E1 静态定义（qB.SIZE=32）一致；读回不带前导 Report ID 字节；node-hid 写接口使用 `[0x00, ...32B]`（无编号报告，Report ID 0）。
+- 灯光响应与既有抓包字段偏移一致；effect 名称映射与 speed/brightness 量纲仍未确认。
+
+### 7.2 E4 受控写入验证（`electron . --s6-keyboard-verify=2000 --confirm-write`）
+
+流程：读取当前值 → 写入目标 → 等待并回读（设备设置后会重枚举，回读在限定时间内重开协议接口重试）→ 关闭并重开接口后重读 → 恢复原值 → 再回读。
+
+| 步骤 | 结果 |
+| --- | --- |
+| 写入前读取 | 1000 Hz |
+| 发送 `03 96 22 02 ...`（2000 Hz） | 报告发送成功 |
+| 写入后回读 | 2000 Hz（设备在设置后短暂重枚举；重试重开接口后读到 2000） |
+| 关闭并重开协议接口后重读 | 2000 Hz |
+| 恢复原值：发送 `03 96 22 01 ...`（1000 Hz） | 报告发送成功 |
+| 恢复后回读 | 1000 Hz |
+| 判定 | `verified=true` |
+
+- 复跑前一次失败记录：首版未对重枚举做自适应重试，恢复写入后立即回读遇到 `WriteFile 0x1B1`（设备重枚举中）导致 `restore.ok=false`；随后探测确认设备已回到 1000 Hz。加“回读自动重开重试 / 延迟 400ms”后复跑如上表通过。
+- 验证完成后再次只读探测确认当前值为 1000 Hz。
+- **未验证**：断电重启后设置是否保留（`onboard_saved` 未验证）；其它回报率档位（4000/8000）未逐一写入验证；灯光写入未做。
+
+### 7.3 接入应用
+
+- `KeyboardControlService`（`electron/main/control/keyboard-control.ts`）对 Renderer 提供回报率读取/写入：身份由主进程重新解析，仅 `atk.aero-rs7-rgb` + `keyboard.polling_rate` 开放；写入后自动回读；不一致/失败时尝试恢复原值（最多两次）。
+- IPC：`keyboard:rate-read` / `keyboard:rate-write` / `keyboard:lighting-read`（Zod 校验）；preload 暴露 `readKeyboardReportRate` / `writeKeyboardReportRate` / `readKeyboardLighting`。
+- 设备详情页 RS7 展示“回报率（真实设备）”卡片（当前回报率设备回读、档位 1000/2000/4000/8000、写入并回读、重新读取与状态提示）与“灯光状态（只读）”卡片（effect/speed/颜色/brightness 原始值与只读标注）。
+- 界面回归：`pnpm keyboard:ui-smoke` 通过（显示隐藏窗口经真实 IPC/协议读到回报率 1000 Hz 与灯光 0x04/0x7f/255,0,0/0x64；检查卡片/档位/状态/选中态；只读，不写入）。
+

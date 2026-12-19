@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import {
   appInfoSchema,
+  capabilityValueSchema,
   deviceChangedEventSchema,
   deviceShowcaseSchema,
   getDeviceInputSchema,
@@ -8,15 +9,18 @@ import {
   hubEntrySchema,
   hubViewStateSchema,
   identitySelectInputSchema,
+  keyboardLightingStateSchema,
   IpcChannel,
   mockScenarioSchema,
   readCapabilityInputSchema,
   setDeviceConnectedInputSchema,
   windowControlActionSchema,
+  writeAndVerifyResultSchema,
   writeCapabilityInputSchema,
 } from '../shared/contracts'
 import type { DeviceChangedEvent, HidChangedEvent, HubEntry, HubViewState } from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
+import type { KeyboardControlService } from './control/keyboard-control'
 import type { HidWatcher } from './hid/watch'
 import type { IdentityService } from './identity/service'
 import type { HubController } from './hub/controller'
@@ -30,6 +34,7 @@ export interface IpcDependencies {
   identity: IdentityService
   hub: HubController
   showcase: HubShowcaseService
+  keyboard: KeyboardControlService
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -112,6 +117,24 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
   ipcMain.handle(IpcChannel.capabilityWrite, (_event, raw: unknown) => {
     const input = writeCapabilityInputSchema.parse(raw)
     return dependencies.service.write(input)
+  })
+
+  ipcMain.handle(IpcChannel.keyboardRateRead, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return capabilityValueSchema.parse(await dependencies.keyboard.readReportRate(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardLightingRead, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return keyboardLightingStateSchema.parse(await dependencies.keyboard.readLighting(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardRateWrite, async (_event, raw: unknown) => {
+    const input = writeCapabilityInputSchema.parse(raw)
+    if (input.capabilityId !== 'keyboard.polling_rate') {
+      throw new Error('keyboard:rate-write 只接受 keyboard.polling_rate')
+    }
+    return writeAndVerifyResultSchema.parse(await dependencies.keyboard.writeReportRate(input))
   })
 
   ipcMain.handle(IpcChannel.mockSetScenario, (_event, raw: unknown) => {

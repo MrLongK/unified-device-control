@@ -14,12 +14,24 @@ import { IdentityService } from './identity/service'
 import { CompxMouseAdapter } from './adapters/atk/compx-mouse-adapter'
 import { CompxMouseHidTransport } from './adapters/atk/compx-mouse-transport'
 import { COMPX_REPORT_RATE_OPTIONS, reportRateToCode } from './adapters/atk/compx-mouse-protocol'
+import { Rs7KeyboardAdapter } from './adapters/atk/rs7-keyboard-adapter'
+import { Rs7KeyboardHidTransport } from './adapters/atk/rs7-keyboard-transport'
+import {
+  buildGetLightingReport,
+  buildGetReportRateReport,
+  bytesToHex as rs7BytesToHex,
+  parseLightingReport,
+  parseReportRateReport,
+  reportRateToCode as rs7ReportRateToCode,
+  RS7_REPORT_RATES,
+} from './adapters/atk/rs7-keyboard-protocol'
 import { runHubProbe } from './hub/probe'
 import { HubController } from './hub/controller'
 import { HUB_ENTRIES } from './hub/registry'
 import { HubAssetService } from './hub/asset-service'
 import { DevicePresenceStore } from './hub/presence-store'
 import { HubShowcaseService } from './hub/showcase'
+import { KeyboardControlService } from './control/keyboard-control'
 import { MODEL_RULES } from './identity/rules'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
@@ -30,6 +42,10 @@ const isIdentityMode = process.argv.includes('--identity-map')
 const isS6MouseProbeMode = process.argv.includes('--s6-mouse-probe')
 const s6MouseVerifyArg = process.argv.find((item) => item.startsWith('--s6-mouse-verify='))
 const isS6MouseVerifyMode = s6MouseVerifyArg !== undefined
+const isS6KeyboardProbeMode = process.argv.includes('--s6-keyboard-probe')
+const s6KeyboardVerifyArg = process.argv.find((item) => item.startsWith('--s6-keyboard-verify='))
+const isS6KeyboardVerifyMode = s6KeyboardVerifyArg !== undefined
+const isKeyboardUiSmokeMode = process.argv.includes('--keyboard-ui-smoke')
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
 const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
@@ -57,6 +73,7 @@ function createRuntime(): {
   identity: IdentityService
   hub: HubController
   showcase: HubShowcaseService
+  keyboard: KeyboardControlService
 } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
@@ -66,6 +83,7 @@ function createRuntime(): {
   const service = new CapabilityService(registry, transport, broadcastDeviceEvent)
   const hid = new HidWatcher(() => enumerateHidRecords(), broadcastHidChanged, 4000, () => locks.states())
   const identity = new IdentityService(hid, new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json')))
+  const keyboard = new KeyboardControlService(identity)
   const hub = new HubController()
   hub.onStateChange(broadcastHubState)
   const showcase = new HubShowcaseService({
@@ -76,7 +94,7 @@ function createRuntime(): {
     assets: new HubAssetService(),
     presence: new DevicePresenceStore(join(app.getPath('userData'), 'device-presence.json')),
   })
-  return { service, hid, locks, identity, hub, showcase }
+  return { service, hid, locks, identity, hub, showcase, keyboard }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -264,6 +282,260 @@ async function runS6MouseVerifyMode(): Promise<void> {
   app.quit()
 }
 
+/** S6-R1 键盘只读探测：仅发送 GET 报告（回报率、主灯光），不发送任何 SET。 */
+async function runS6KeyboardProbeMode(): Promise<void> {
+  let transport: Rs7KeyboardHidTransport | null = null
+  let exitCode = 0
+  try {
+    transport = await Rs7KeyboardHidTransport.openDefault()
+    const active = transport
+    const result = {
+      readOnly: true,
+      device: 'ATK RS7 RGB (VID 0x373B / PID 0x1044)',
+      reportRate: await probeStep(async () => {
+        const raw = await active.exchange(buildGetReportRateReport(), 'report-rate', 1500)
+        return { raw: rs7BytesToHex(raw), hz: parseReportRateReport(raw) }
+      }),
+      lighting: await probeStep(async () => {
+        const raw = await active.exchange(buildGetLightingReport(), 'lighting', 1500)
+        return { raw: rs7BytesToHex(raw), ...parseLightingReport(raw) }
+      }),
+      adapterReportRate: await probeStep(() => new Rs7KeyboardAdapter(active).readReportRate()),
+    }
+    process.stdout.write(`S6_KEYBOARD_PROBE=${JSON.stringify(result, null, 2)}\n`)
+  } catch (error) {
+    process.stdout.write(`S6_KEYBOARD_PROBE_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    exitCode = 2
+  } finally {
+    await transport?.close()
+  }
+  app.exit(exitCode)
+}
+
+/**
+ * S6-R1 受控写入验证（显式 --s6-keyboard-verify=<hz> --confirm-write 才允许）：
+ * 读取当前回报率 → 写入目标 → 回读 → 关闭并重开接口后重读 → 恢复原值 → 再回读。
+ * 设备设置后可能重枚举，读取失败时等待接口重新出现（最多 8s）。
+ */
+async function runS6KeyboardVerifyMode(): Promise<void> {
+  const targetRaw = s6KeyboardVerifyArg?.slice('--s6-keyboard-verify='.length) ?? ''
+  const target = Number(targetRaw)
+  let exitCode = 0
+  if (!isConfirmWrite) {
+    process.stdout.write('S6_KEYBOARD_VERIFY_REFUSED=需要显式追加 --confirm-write\n')
+    app.exit(2)
+    return
+  }
+  try {
+    rs7ReportRateToCode(target)
+  } catch (error) {
+    process.stdout.write(`S6_KEYBOARD_VERIFY_REFUSED=${JSON.stringify({ allowed: RS7_REPORT_RATES, error: describeError(error) })}\n`)
+    app.exit(2)
+    return
+  }
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  let transport: Rs7KeyboardHidTransport | null = null
+  const readRate = (): Promise<{ ok: true; data: number } | { ok: false; error: ReturnType<typeof describeError> }> =>
+    probeStep(() => {
+      if (!transport) throw new Error('RS7 传输未初始化')
+      return new Rs7KeyboardAdapter(transport).readReportRate()
+    })
+  const writeRate = (hz: number): Promise<{ ok: true; data: void } | { ok: false; error: ReturnType<typeof describeError> }> =>
+    probeStep(async () => {
+      if (!transport) throw new Error('RS7 传输未初始化')
+      await new Rs7KeyboardAdapter(transport).writeReportRate(hz)
+    })
+  const reconnect = async (): Promise<void> => {
+    const prior = transport
+    transport = null
+    await prior?.close()
+    transport = await Rs7KeyboardHidTransport.openDefault()
+  }
+  type RateRead = { ok: true; data: number } | { ok: false; error: ReturnType<typeof describeError> }
+  // 设备写入后会重枚举：在 maxWaitMs 内反复重开协议接口并回读，直到成功或超时
+  const settleRead = async (maxWaitMs = 15000): Promise<RateRead> => {
+    const deadline = Date.now() + maxWaitMs
+    let last: RateRead = await readRate()
+    while (!last.ok && Date.now() < deadline) {
+      await pause(400)
+      try {
+        await reconnect()
+      } catch (error) {
+        last = { ok: false, error: describeError(error) }
+        await pause(400)
+        continue
+      }
+      last = await readRate()
+    }
+    return last
+  }
+  try {
+    transport = await Rs7KeyboardHidTransport.openDefault()
+    const initial = await settleRead(2000)
+    if (!initial.ok) {
+      process.stdout.write(`S6_KEYBOARD_VERIFY=NOT_READY\n${JSON.stringify({ initial }, null, 2)}\n`)
+      exitCode = 1
+    } else {
+      const before = initial.data
+      const write = await writeRate(target)
+      await pause(400)
+      const afterWrite = await settleRead(12000)
+
+      let afterReconnect: RateRead
+      try {
+        await reconnect()
+        afterReconnect = await settleRead(8000)
+      } catch (error) {
+        afterReconnect = { ok: false, error: describeError(error) }
+      }
+
+      let restore: { ok: boolean; write: unknown; afterRestore: unknown } | undefined
+      if (write.ok) {
+        try {
+          if (!transport) await reconnect()
+        } catch {
+          // 接口未恢复时仍尝试写入，让错误如实记录
+        }
+        const restoreWrite = await writeRate(before)
+        await pause(400)
+        const afterRestore = await settleRead(15000)
+        restore = {
+          ok: restoreWrite.ok && afterRestore.ok && afterRestore.data === before,
+          write: restoreWrite,
+          afterRestore,
+        }
+      }
+
+      const verified =
+        write.ok &&
+        afterWrite.ok &&
+        afterWrite.data === target &&
+        afterReconnect.ok &&
+        afterReconnect.data === target &&
+        restore !== undefined &&
+        restore.ok === true
+      const result = {
+        device: 'ATK RS7 RGB (VID 0x373B / PID 0x1044)',
+        target,
+        targetCode: rs7ReportRateToCode(target),
+        before,
+        write,
+        afterWrite,
+        afterReconnect,
+        restore,
+        verified,
+      }
+      process.stdout.write(`S6_KEYBOARD_VERIFY=${JSON.stringify(result, null, 2)}\n`)
+      if (!verified) exitCode = 1
+    }
+  } catch (error) {
+    process.stdout.write(`S6_KEYBOARD_VERIFY_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    exitCode = 2
+  } finally {
+    await transport?.close()
+  }
+  app.exit(exitCode)
+}
+
+/**
+ * S6-R1 界面回归 smoke：在真实运行窗口中加载设备详情页（显示隐藏窗口），
+ * 经 preload → IPC → KeyboardControlService → RS7 协议接口读到当前回报率，
+ * 并检查界面文本、档位按钮与状态提示。只读（GET），不触发写入。
+ */
+async function runKeyboardUiSmokeMode(): Promise<void> {
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    await window.loadFile(join(__dirname, '../renderer/index.html'), {
+      query: { route: 'device', theme: 'dark' },
+    })
+    await pause(600)
+    const readState = (): Promise<{
+      hasSection: boolean
+      hasRate: boolean
+      hasStatus: boolean
+      statusText: string
+      rateText: string
+      hasLighting: boolean
+      lightingText: string
+      buttons: Array<{ label: string; disabled: boolean; pressed: boolean }>
+      sectionText: string
+    }> =>
+      window.webContents.executeJavaScript(
+        `(() => {
+          const findCard = (title) => {
+            const heading = Array.from(document.querySelectorAll('h3')).find((el) => (el.textContent || '').trim() === title)
+            return heading ? heading.parentElement?.parentElement?.parentElement ?? null : null
+          }
+          const card = findCard('回报率（真实设备）')
+          const lightingCard = findCard('灯光状态（只读）')
+          const status = document.querySelector('[role="status"]')
+          const buttons = Array.from(document.querySelectorAll('button')).filter((b) => /Hz$/.test(b.textContent || '')).map((b) => ({
+            label: (b.textContent || '').trim(),
+            disabled: b.disabled,
+            pressed: b.getAttribute('aria-pressed') === 'true',
+          }))
+          const rateText = (document.body.textContent || '').match(/\\d+ Hz/)?.[0] || ''
+          return {
+            hasSection: !!card,
+            hasRate: /\\d+ Hz/.test(document.body.textContent || ''),
+            hasStatus: !!status,
+            statusText: status ? (status.textContent || '').trim() : '',
+            rateText,
+            hasLighting: !!lightingCard,
+            lightingText: lightingCard ? (lightingCard.textContent || '').slice(0, 400) : '',
+            buttons,
+            sectionText: card ? (card.textContent || '').slice(0, 400) : '',
+          }
+        })()`,
+        true,
+      )
+    let state = await readState()
+    const deadline = Date.now() + 12000
+    while (
+      Date.now() < deadline &&
+      (!state.hasSection ||
+        state.statusText.includes('正在从键盘读取') ||
+        !state.hasLighting ||
+        !state.lightingText.includes('读取成功'))
+    ) {
+      await pause(300)
+      state = await readState()
+    }
+    const buttons = state.buttons
+    const hasFourRates = ['1000 Hz', '2000 Hz', '4000 Hz', '8000 Hz'].every((label) =>
+      buttons.some((b) => b.label === label),
+    )
+    const lightingOk =
+      state.hasLighting &&
+      state.lightingText.includes('读取成功') &&
+      state.lightingText.includes('0x04') &&
+      state.lightingText.includes('255, 0, 0') &&
+      state.lightingText.includes('仅只读')
+    const ok =
+      state.hasSection &&
+      state.hasRate &&
+      hasFourRates &&
+      state.statusText.includes('读取成功') &&
+      buttons.some((b) => b.pressed) &&
+      lightingOk
+    process.stdout.write(
+      `KEYBOARD_UI_SMOKE=${JSON.stringify({ ok, ...state }, null, 2)}\n`,
+    )
+    if (!ok) process.exitCode = 1
+  } catch (error) {
+    process.stdout.write(`KEYBOARD_UI_SMOKE_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    process.exitCode = 2
+  } finally {
+    runtime.hid.stop()
+    if (!window.isDestroyed()) window.destroy()
+  }
+  app.quit()
+}
+
+
 async function runHubProbeMode(): Promise<void> {
   const outArg = readArg('hub-probe-out')
   const waitArg = readArg('hub-probe-wait-ms')
@@ -417,6 +689,18 @@ void app.whenReady().then(async () => {
   }
   if (isS6MouseVerifyMode) {
     await runS6MouseVerifyMode()
+    return
+  }
+  if (isS6KeyboardProbeMode) {
+    await runS6KeyboardProbeMode()
+    return
+  }
+  if (isS6KeyboardVerifyMode) {
+    await runS6KeyboardVerifyMode()
+    return
+  }
+  if (isKeyboardUiSmokeMode) {
+    await runKeyboardUiSmokeMode()
     return
   }
   if (isHubProbeMode) {

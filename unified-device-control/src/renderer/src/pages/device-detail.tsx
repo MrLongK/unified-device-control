@@ -1,5 +1,6 @@
+import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, ExternalLink, ShieldCheck } from 'lucide-react'
-import type { DeviceShowcaseItem } from '@shared/contracts'
+import type { DeviceShowcaseItem, KeyboardLightingState, WriteAndVerifyResult } from '@shared/contracts'
 import type { RouteId } from '../app/routes'
 import { DeviceBrandLogo, DeviceProductVisual } from '../components/app/device-card'
 import { PageShell } from '../components/app/page-shell'
@@ -30,6 +31,250 @@ function assetStatusLabel(asset: DeviceShowcaseItem['brandLogo']): string {
   return '加载失败（占位）'
 }
 
+
+const RS7_MODEL_ID = 'atk.aero-rs7-rgb'
+const KEYBOARD_RATE_OPTIONS = [1000, 2000, 4000, 8000] as const
+
+type RatePhase = 'idle' | 'reading' | 'ready' | 'writing' | 'verified' | 'failed'
+
+/** S6-R1：真实键盘回报率读取/写入（仅主进程验证过的 RS7 型号与回报率能力）。 */
+function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.Element {
+  const api = window.deviceAPI
+  const deviceKey = item.deviceKey
+  const connected = item.connection === 'connected'
+  const [rate, setRate] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [phase, setPhase] = useState<RatePhase>('idle')
+  const [message, setMessage] = useState('连接后读取真实键盘回报率')
+  const [readAt, setReadAt] = useState<string | null>(null)
+
+  const load = useCallback(async (): Promise<void> => {
+    if (!connected || !deviceKey) {
+      setRate(null)
+      setSelected(null)
+      setPhase('idle')
+      setMessage('设备未连接：连接后由主进程重新读取；未连接时不可写入')
+      return
+    }
+    setPhase('reading')
+    setMessage('正在从键盘读取当前回报率…')
+    try {
+      const value = await api.readKeyboardReportRate(deviceKey)
+      if (typeof value.value === 'number') {
+        setRate(value.value)
+        setSelected(value.value)
+      }
+      setReadAt(value.readAt)
+      setPhase('ready')
+      setMessage('读取成功：当前回报率来自设备回读')
+    } catch (error) {
+      setRate(null)
+      setPhase('failed')
+      setMessage(error instanceof Error ? error.message : String(error))
+    }
+  }, [api, connected, deviceKey])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const apply = async (): Promise<void> => {
+    if (!deviceKey || selected === null || phase === 'writing' || phase === 'reading') return
+    setPhase('writing')
+    setMessage(`正在写入 ${selected} Hz 并回读确认…`)
+    try {
+      const result: WriteAndVerifyResult = await api.writeKeyboardReportRate({
+        deviceKey,
+        capabilityId: 'keyboard.polling_rate',
+        value: selected,
+      })
+      if (typeof result.readbackValue === 'number') setRate(result.readbackValue)
+      if (result.status === 'verified') {
+        setPhase('verified')
+        setMessage(`${result.message}（回读 ${String(result.readbackValue ?? selected)} Hz）`)
+        setReadAt(result.verifiedAt ?? new Date().toISOString())
+      } else {
+        setPhase('failed')
+        setMessage(result.message || `写入未通过验证（${result.status}）`)
+        if (typeof result.beforeValue === 'number' && typeof result.readbackValue !== 'number') {
+          setRate(result.beforeValue)
+        }
+      }
+    } catch (error) {
+      setPhase('failed')
+      setMessage(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const busy = phase === 'reading' || phase === 'writing'
+
+  return (
+    <SectionCard
+      title="回报率（真实设备）"
+      description="S6-R1：ATK RS7 RGB 的回报率已通过真实读取、写入、回读与重连恢复验证；其它能力仍未验证。"
+      action={<Badge tone={phase === 'verified' ? 'success' : phase === 'failed' ? 'danger' : 'outline'}>已验证能力</Badge>}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-caption text-ink-3">当前回报率（设备回读）</p>
+          <p className="mt-1 text-title font-semibold text-ink">{rate !== null ? `${rate} Hz` : '—'}</p>
+        </div>
+        <Badge tone={connected ? 'success' : 'neutral'}>
+          {connected ? '已连接' : item.connection === 'sleeping' ? '休眠' : '未连接'}
+        </Badge>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="回报率档位">
+        {KEYBOARD_RATE_OPTIONS.map((hz) => (
+          <Button
+            key={hz}
+            type="button"
+            size="sm"
+            variant={selected === hz ? 'primary' : 'secondary'}
+            aria-pressed={selected === hz}
+            disabled={!connected || busy || rate === null}
+            onClick={() => setSelected(hz)}
+          >
+            {hz} Hz
+          </Button>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="primary"
+          disabled={!connected || busy || selected === null || rate === null || selected === rate}
+          onClick={() => {
+            void apply()
+          }}
+        >
+          {phase === 'writing' ? '写入中…' : '写入并回读'}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            void load()
+          }}
+        >
+          {phase === 'reading' ? '读取中…' : '重新读取'}
+        </Button>
+      </div>
+      <p
+        role="status"
+        className={`mt-4 rounded-[10px] px-3 py-2.5 text-caption ${
+          phase === 'failed'
+            ? 'bg-danger-soft text-danger'
+            : phase === 'verified'
+              ? 'bg-success-soft text-success'
+              : 'bg-surface-2/70 text-ink-2'
+        }`}
+      >
+        {message}
+      </p>
+      {readAt && (
+        <p className="mt-2 text-[11px] text-ink-3">
+          最近读取/确认：{new Date(readAt).toLocaleString()}（本地时间）
+        </p>
+      )}
+      <p className="mt-2 text-[11px] text-ink-3">
+        写入由主进程协议适配器发送 SET 报告并自动回读确认；回读不一致或失败时会尝试恢复原值。未验证的设备与能力保持只读。
+      </p>
+    </SectionCard>
+  )
+}
+
+type LightingPhase = 'idle' | 'reading' | 'ready' | 'failed'
+
+/** S6-R1：RS7 主灯光只读状态（effect 名称与量纲未确认，不开放写入）。 */
+function KeyboardLightingSection({ item }: { item: DeviceShowcaseItem }): React.JSX.Element {
+  const api = window.deviceAPI
+  const deviceKey = item.deviceKey
+  const connected = item.connection === 'connected'
+  const [state, setState] = useState<KeyboardLightingState | null>(null)
+  const [phase, setPhase] = useState<LightingPhase>('idle')
+  const [message, setMessage] = useState('连接后可读取当前灯光状态（只读）')
+
+  const load = useCallback(async (): Promise<void> => {
+    if (!connected || !deviceKey) {
+      setState(null)
+      setPhase('idle')
+      setMessage('设备未连接：连接后可读取；灯光写入未开放')
+      return
+    }
+    setPhase('reading')
+    setMessage('正在从键盘读取灯光状态…')
+    try {
+      const next = await api.readKeyboardLighting(deviceKey)
+      setState(next)
+      setPhase('ready')
+      setMessage('读取成功：以下为设备回读的原始值')
+    } catch (error) {
+      setState(null)
+      setPhase('failed')
+      setMessage(error instanceof Error ? error.message : String(error))
+    }
+  }, [api, connected, deviceKey])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const busy = phase === 'reading'
+  const colorHex = state
+    ? '#' + [state.color.r, state.color.g, state.color.b].map((value) => value.toString(16).padStart(2, '0')).join('')
+    : null
+
+  return (
+    <SectionCard
+      title="灯光状态（只读）"
+      description="主灯光 GET 报告已由本产品读取验证；effect 名称与 speed/brightness 量纲未确认，因此只展示原始值、不开放写入。"
+      action={<Badge tone="outline">仅只读</Badge>}
+    >
+      {state ? (
+        <dl className="divide-y divide-line/70">
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-caption text-ink-3">effect（模式编号）</dt>
+            <dd className="font-mono text-caption text-ink">0x{state.effect.toString(16).padStart(2, '0')}（{state.effect}）</dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-caption text-ink-3">speed（原始值）</dt>
+            <dd className="font-mono text-caption text-ink">0x{state.speed.toString(16).padStart(2, '0')}（{state.speed}）</dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-caption text-ink-3">颜色（RGB）</dt>
+            <dd className="flex items-center gap-2 text-caption text-ink">
+              <span className="inline-block size-3.5 rounded-[4px] border border-line" style={{ backgroundColor: colorHex ?? 'transparent' }} aria-hidden />
+              <span className="font-mono">{state.color.r}, {state.color.g}, {state.color.b}</span>
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-caption text-ink-3">brightness（原始值）</dt>
+            <dd className="font-mono text-caption text-ink">0x{state.brightness.toString(16).padStart(2, '0')}（{state.brightness}）</dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="text-caption text-ink-3">尚未读取到灯光状态。</p>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={!connected || busy} onClick={() => { void load() }}>
+          {phase === 'reading' ? '读取中…' : '读取灯光状态'}
+        </Button>
+      </div>
+      <p
+        role="status"
+        className={`mt-3 rounded-[10px] px-3 py-2.5 text-caption ${
+          phase === 'failed' ? 'bg-danger-soft text-danger' : 'bg-surface-2/70 text-ink-2'
+        }`}
+      >
+        {message}
+      </p>
+    </SectionCard>
+  )
+}
+
 export function DeviceDetailPage({
   itemKey,
   onNavigate,
@@ -53,7 +298,7 @@ export function DeviceDetailPage({
   return (
     <PageShell
       title="设备详情"
-      description="名称、产品图与品牌 Logo 来自官方资源；连接状态来自 KM Hub 自己的 HID 只读发现。"
+      description="名称、产品图与品牌 Logo 来自官方资源；连接状态来自 KM Hub 自己的 HID 发现；键盘回报率可对已验证型号读取/写入并回读确认。"
       actions={
         <>
           <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate('devices')}>
@@ -125,6 +370,8 @@ export function DeviceDetailPage({
           </div>
 
           <div className="space-y-5">
+            {item.modelId === RS7_MODEL_ID && <KeyboardRateSection item={item} />}
+            {item.modelId === RS7_MODEL_ID && <KeyboardLightingSection item={item} />}
             <SectionCard title="设备信息" description="统一展示结构与 HID 状态字段">
               <dl className="divide-y divide-line/70">
                 <InfoRow label="展示名称">{item.displayName}</InfoRow>

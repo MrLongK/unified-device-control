@@ -109,7 +109,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
                 ? '正在读取只读枚举与身份规则…'
                 : `共 ${views.length} 台；身份来自 Main 进程规则解析，Hub 匹配来自注册表证据`
             }
-            action={<Badge tone="neutral">writeAllowed=false</Badge>}
+            action={<Badge tone="neutral">按型号/能力验证开放</Badge>}
             bodyClassName="px-0 py-0"
           >
             <ul className="divide-y divide-line/70">

@@ -202,7 +202,7 @@ export function HubPage(): React.JSX.Element {
               <ShieldCheck className="size-4 text-success" />
               <h3 className="mt-2 text-caption font-medium text-ink">只读发现边界</h3>
               <p className="mt-1 text-[11px] leading-[18px] text-ink-3">
-                KM Hub 仅做 HID 只读发现与型号识别，writeAllowed=false；不发送原生写入报文，S6 协议研究保持冻结。
+                设备发现与身份识别保持只读；原生写入仅对已通过真实设备读取→写入→回读→重连验证的具体能力开放（当前：ATK RS7 RGB 回报率），其它型号与能力仍只读。
               </p>
             </div>
             <div className="rounded-[18px] border border-line/70 bg-surface/60 p-4">

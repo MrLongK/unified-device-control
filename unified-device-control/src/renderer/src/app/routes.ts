@@ -16,9 +16,9 @@ export const ROUTES: RouteDef[] = [
   { id: 'library', label: '设备库', description: '真实 HID 发现、身份与兼容性', icon: Boxes, group: 'workspace' },
   { id: 'hub', label: '原厂 Hub', description: '独立隔离窗口打开经过核验的官方 Hub', icon: Globe, group: 'workspace' },
   { id: 'device', label: '设备详情', description: '设备详情与官方资源', icon: Mouse, group: 'hidden' },
-  { id: 'mouse', label: '鼠标控制', description: 'S6 已冻结 · Mock 参数演示，不作支持声明', icon: Mouse, group: 'legacy' },
-  { id: 'keyboard', label: '磁轴键盘', description: 'S6 已冻结 · Mock 参数演示，不作支持声明', icon: Keyboard, group: 'legacy' },
-  { id: 'profiles', label: '配置中心', description: 'S6 冻结演示 · Mock 配置档案（未落库）', icon: Layers, group: 'legacy' },
+  { id: 'mouse', label: '鼠标控制', description: 'Mock 参数演示（未接入真实设备），不作支持声明', icon: Mouse, group: 'legacy' },
+  { id: 'keyboard', label: '磁轴键盘', description: 'Mock 参数演示（未接入真实设备），不作支持声明', icon: Keyboard, group: 'legacy' },
+  { id: 'profiles', label: '配置中心', description: 'Mock 配置档案演示（未落库）', icon: Layers, group: 'legacy' },
   { id: 'settings', label: '设置与诊断', description: '外观、启动项与只读诊断', icon: Settings2, group: 'system' },
 ]
 
@@ -29,7 +29,7 @@ export const ROUTE_MAP: Record<RouteId, RouteDef> = ROUTES.reduce(
 
 export const ROUTE_GROUPS: { id: Exclude<RouteDef['group'], 'hidden'>; label: string }[] = [
   { id: 'workspace', label: '工作区' },
-  { id: 'legacy', label: 'S6 冻结演示' },
+  { id: 'legacy', label: '参数演示（Mock）' },
   { id: 'system', label: '系统' },
 ]
 

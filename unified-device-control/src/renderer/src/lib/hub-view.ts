@@ -172,8 +172,8 @@ export function toRealDeviceView(
     compatibility,
     evidence: match?.support.evidence ?? candidate?.evidence ?? [],
     readOnlyNote: identity.writeAllowed
-      ? '该型号存在写入证据（S6 冻结；KM Hub 仍不提供参数控制）'
-      : '只读：writeAllowed=false；参数调整交还原厂 Hub',
+      ? '该型号存在已验证能力（当前仅 RS7 回报率；见设备详情，其它能力仍未验证）'
+      : '只读：writeAllowed=false；未验证能力不开放写入',
   }
 }
 

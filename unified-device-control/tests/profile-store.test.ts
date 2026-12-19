@@ -103,7 +103,7 @@ describe('C1 ProfileStore（本地档案、备份、导入导出）', () => {
     expect(backups).toHaveLength(2)
     const backupFiles = readdirSync(join(dir, 'profile-backups'))
     expect(backupFiles).toHaveLength(2)
-    // 保留最近 2 份：最早（2000）已被裁剪；恢复较早的保留备份（4000）并标为 pending
+    // 保留最近 2 份：最早的备份（2000）已被裁剪；恢复较早的保留备份（值为 4000）并标为 pending
     const older = backups[1]
     expect(older).toBeDefined()
     store.restoreBackup(older?.id ?? '')
@@ -136,6 +136,44 @@ describe('C1 ProfileStore（本地档案、备份、导入导出）', () => {
     expect(() => store.importText(RS7_MODEL, JSON.stringify({ ...parsed, profile: { name: 'x', values: { 'mouse.dpi': 800 } } }), CAPS)).toThrow('未验证的能力')
     expect(() => store.importText(RS7_MODEL, JSON.stringify({ ...parsed, profile: { name: 'x', values: { 'keyboard.polling_rate': 500 } } }), CAPS)).toThrow('不在允许范围')
     expect(() => store.importText(RS7_MODEL, JSON.stringify({ ...parsed, profile: { name: 'x', values: { 'keyboard.polling_rate': '2000' } } }), CAPS)).toThrow('配置内容不合法')
+  })
+
+  it('P1 回归：readBackup 校验读取不改文件；applyBackup 应用内存快照；缺失/损坏不删除既有备份', () => {
+    const dir = tempDir()
+    const store = new ProfileStore(dir, tickClock())
+    store.ensureDefault(RS7_KEY, RS7_MODEL)
+    store.setValue(RS7_KEY, 'keyboard.polling_rate', 2000)
+    const backup = store.createBackup('change')
+    expect(backup).not.toBeNull()
+    const before = readdirSync(join(dir, 'profile-backups'))
+    // 读取不修改状态与备份文件
+    const payload = store.readBackup(backup?.id ?? '')
+    expect(payload.profiles).toHaveLength(1)
+    expect(readdirSync(join(dir, 'profile-backups'))).toEqual(before)
+    expect(() => store.readBackup('missing.json')).toThrow('备份不存在')
+    expect(readdirSync(join(dir, 'profile-backups'))).toEqual(before)
+    writeFileSync(join(dir, 'profile-backups', 'backup-broken.json'), '{oops', 'utf8')
+    expect(() => store.readBackup('backup-broken.json')).toThrow('备份文件损坏')
+    expect(readdirSync(join(dir, 'profile-backups'))).toContain(backup?.id ?? '')
+    // 应用内存快照后可再次 backup（恢复前）而不会丢目标
+    store.setValue(RS7_KEY, 'keyboard.polling_rate', 1000)
+    store.createBackup('manual')
+    store.applyBackup(payload)
+    expect(store.activeProfileFor(RS7_KEY)?.values['keyboard.polling_rate']?.value).toBe(2000)
+  })
+
+  it('导入限制：超过 256KB 或字段超过 50 项时拒绝并给出短错误', () => {
+    const store = new ProfileStore(tempDir(), tickClock())
+    store.ensureDefault(RS7_KEY, RS7_MODEL)
+    expect(() => store.importText(RS7_MODEL, 'x'.repeat(256 * 1024 + 16), CAPS)).toThrow('配置文件过大（上限 256 KB）')
+    const values = Object.fromEntries(Array.from({ length: 51 }, (_, index) => [`k${index}`, 1000]))
+    const payload = JSON.stringify({
+      format: 'kmhub-profile',
+      schemaVersion: 1,
+      device: { modelId: RS7_MODEL, brand: 'ATK' },
+      profile: { name: '大配置', values },
+    })
+    expect(() => store.importText(RS7_MODEL, payload, CAPS)).toThrow('配置字段过多（上限 50 项）')
   })
 
   it('损坏的档案文件被移走并回退为空状态，不阻断启动', () => {

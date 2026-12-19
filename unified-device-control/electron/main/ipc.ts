@@ -1,8 +1,20 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import {
   appInfoSchema,
   capabilityValueSchema,
+  catalogActionResultSchema,
+  catalogChangedEventSchema,
+  catalogCollapseInputSchema,
+  catalogCreateGroupInputSchema,
+  catalogGroupIdInputSchema,
+  catalogMoveDeviceInputSchema,
+  catalogReorderDevicesInputSchema,
+  catalogReorderGroupsInputSchema,
+  catalogSearchSettingsInputSchema,
+  catalogSetDeviceNameInputSchema,
+  catalogSnapshotSchema,
+  catalogUpdateGroupInputSchema,
   deviceChangedEventSchema,
   deviceShowcaseSchema,
   getDeviceInputSchema,
@@ -33,6 +45,7 @@ import {
 import type { DeviceChangedEvent, HidChangedEvent, HubEntry, HubViewState } from '../shared/contracts'
 import type { CapabilityService } from './capability/service'
 import type { KeyboardControlService } from './control/keyboard-control'
+import type { CatalogService } from './catalog/service'
 import type { ProfileService } from './profile/service'
 import { ProfileError } from './profile/store'
 import type { HidWatcher } from './hid/watch'
@@ -50,6 +63,7 @@ export interface IpcDependencies {
   showcase: HubShowcaseService
   keyboard: KeyboardControlService
   profiles: ProfileService
+  catalog: CatalogService
 }
 
 /** 设备事件广播：携带 Zod 校验后的载荷发往所有窗口。 */
@@ -65,6 +79,14 @@ export function broadcastHidChanged(event: HidChangedEvent): void {
   const payload = event
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IpcChannel.hidChangedEvent, payload)
+  }
+}
+
+/** 设备目录变化广播：界面据此刷新自定义名称/分组/排序/搜索设置。 */
+export function broadcastCatalogChanged(): void {
+  const payload = catalogChangedEventSchema.parse({ at: new Date().toISOString() })
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IpcChannel.catalogChangedEvent, payload)
   }
 }
 
@@ -293,6 +315,14 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
       })
     }
     try {
+      if (statSync(filePath).size > 256 * 1024) {
+        return profileActionResultSchema.parse({
+          ok: false,
+          message: '配置文件过大（上限 256 KB）',
+          snapshot: await dependencies.profiles.snapshot(),
+          result: null,
+        })
+      }
       const text = readFileSync(filePath, 'utf8')
       return profileActionResultSchema.parse(await dependencies.profiles.importProfile(input.deviceKey, text))
     } catch (error) {
@@ -304,6 +334,57 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
         result: null,
       })
     }
+  })
+
+  /* ---------------- D1：设备目录（名称/分组/排序/搜索） ---------------- */
+
+  ipcMain.handle(IpcChannel.catalogSnapshot, () =>
+    catalogSnapshotSchema.parse(dependencies.catalog.snapshot()),
+  )
+
+  ipcMain.handle(IpcChannel.catalogCreateGroup, (_event, raw: unknown) => {
+    const input = catalogCreateGroupInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.createGroup(input))
+  })
+
+  ipcMain.handle(IpcChannel.catalogUpdateGroup, (_event, raw: unknown) => {
+    const input = catalogUpdateGroupInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.updateGroup(input))
+  })
+
+  ipcMain.handle(IpcChannel.catalogDeleteGroup, (_event, raw: unknown) => {
+    const input = catalogGroupIdInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.deleteGroup(input.id))
+  })
+
+  ipcMain.handle(IpcChannel.catalogReorderGroups, (_event, raw: unknown) => {
+    const input = catalogReorderGroupsInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.reorderGroups(input.ids))
+  })
+
+  ipcMain.handle(IpcChannel.catalogSetGroupCollapsed, (_event, raw: unknown) => {
+    const input = catalogCollapseInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.setGroupCollapsed(input))
+  })
+
+  ipcMain.handle(IpcChannel.catalogSetDeviceName, (_event, raw: unknown) => {
+    const input = catalogSetDeviceNameInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.setDeviceName(input))
+  })
+
+  ipcMain.handle(IpcChannel.catalogMoveDevice, (_event, raw: unknown) => {
+    const input = catalogMoveDeviceInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.moveDevice(input))
+  })
+
+  ipcMain.handle(IpcChannel.catalogReorderDevices, (_event, raw: unknown) => {
+    const input = catalogReorderDevicesInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.reorderDevices(input))
+  })
+
+  ipcMain.handle(IpcChannel.catalogUpdateSearch, (_event, raw: unknown) => {
+    const input = catalogSearchSettingsInputSchema.parse(raw)
+    return catalogActionResultSchema.parse(dependencies.catalog.updateSearch(input))
   })
 
   ipcMain.handle(IpcChannel.profileExport, async (_event, raw: unknown) => {

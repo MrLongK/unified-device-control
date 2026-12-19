@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import type { DeviceShowcaseItem, HidDeviceSummary, HubEntry, HubViewState, IdentityResult } from '@shared/contracts'
+import type { CatalogSnapshot, DeviceShowcaseItem, HidDeviceSummary, HubEntry, HubViewState, IdentityResult } from '@shared/contracts'
 
 interface HubStoreValue {
   hubs: HubEntry[]
@@ -7,6 +7,7 @@ interface HubStoreValue {
   identities: IdentityResult[]
   discoveryDevices: Record<string, HidDeviceSummary>
   showcase: DeviceShowcaseItem[]
+  catalog: CatalogSnapshot | null
   activeDeviceKey: string | null
   loading: boolean
   error: string | null
@@ -18,6 +19,8 @@ interface HubStoreValue {
   openHubExternal: (hubId: string) => Promise<void>
   closeHub: (hubId: string) => Promise<void>
   setActiveDeviceKey: (key: string) => void
+  applyCatalog: (snapshot: CatalogSnapshot) => void
+  refreshCatalog: () => Promise<void>
 }
 
 const HubStoreContext = createContext<HubStoreValue | null>(null)
@@ -32,6 +35,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
   const [identities, setIdentities] = useState<IdentityResult[]>([])
   const [discoveryDevices, setDiscoveryDevices] = useState<Record<string, HidDeviceSummary>>({})
   const [showcase, setShowcase] = useState<DeviceShowcaseItem[]>([])
+  const [catalog, setCatalog] = useState<CatalogSnapshot | null>(null)
   const [activeDeviceKey, setActiveDeviceKeyState] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -53,9 +57,14 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     setShowcase(await api.getHubShowcase())
   }, [api])
 
+  const loadCatalog = useCallback(async (): Promise<void> => {
+    if (!api) return
+    setCatalog(await api.getCatalogSnapshot())
+  }, [api])
+
   const refreshLive = useCallback(async (): Promise<void> => {
-    await Promise.all([loadIdentity(), loadShowcase()])
-  }, [loadIdentity, loadShowcase])
+    await Promise.all([loadIdentity(), loadShowcase(), loadCatalog()])
+  }, [loadIdentity, loadShowcase, loadCatalog])
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!api) {
@@ -95,11 +104,15 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     const offHid = api.onHidChanged(() => {
       void refreshIdentity()
     })
+    const offCatalog = api.onCatalogChanged(() => {
+      void loadCatalog()
+    })
     return () => {
       offHubState()
       offHid()
+      offCatalog()
     }
-  }, [api, refreshIdentity])
+  }, [api, refreshIdentity, loadCatalog])
 
   useEffect(() => {
     const devices = showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard')
@@ -171,6 +184,9 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
   const setActiveDeviceKey = useCallback((key: string): void => {
     setActiveDeviceKeyState(key)
   }, [])
+  const applyCatalog = useCallback((snapshot: CatalogSnapshot): void => {
+    setCatalog(snapshot)
+  }, [])
 
   const value = useMemo<HubStoreValue>(
     () => ({
@@ -179,6 +195,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       identities,
       discoveryDevices,
       showcase,
+      catalog,
       activeDeviceKey,
       loading,
       error,
@@ -190,6 +207,8 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       openHubExternal,
       closeHub,
       setActiveDeviceKey,
+      applyCatalog,
+      refreshCatalog: loadCatalog,
     }),
     [
       hubs,
@@ -197,6 +216,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       identities,
       discoveryDevices,
       showcase,
+      catalog,
       activeDeviceKey,
       loading,
       error,
@@ -208,6 +228,8 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
       openHubExternal,
       closeHub,
       setActiveDeviceKey,
+      applyCatalog,
+      loadCatalog,
     ],
   )
 

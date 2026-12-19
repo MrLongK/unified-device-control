@@ -26,10 +26,15 @@
     "keyboard:ui-smoke": "electron . --keyboard-ui-smoke",
     "ui:routes-smoke": "electron . --ui-routes-smoke",
     "profile:smoke": "electron . --profile-smoke",
+    "catalog:ui-smoke": "electron . --catalog-ui-smoke",
+    "catalog:persist-check": "electron . --catalog-persist-check",
     "smoke": "electron . --smoke",
     "hub:probe": "electron . --hub-probe",
     "hub:open-smoke": "electron . --hub-open-smoke",
-    "capture": "electron . --capture"
+    "capture": "electron . --capture",
+    "dist:dir": "electron-builder --dir --win",
+    "dist:nsis": "tsc --noEmit && electron-vite build && electron-builder --win nsis --x64",
+    "dist:portable": "tsc --noEmit && electron-vite build && electron-builder --win portable --x64"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.3.4",
@@ -58,6 +63,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
     "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "eslint": "10.17.0",
     "tailwindcss": "4.3.5",

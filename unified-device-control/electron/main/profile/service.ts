@@ -394,9 +394,11 @@ export class ProfileService {
 
   restore(backupId: string): Promise<ProfileActionResult> {
     return this.guard('restore', async () => {
-      // 恢复前先为当前状态留一份备份，避免误操作丢失现有配置
+      // 先校验并把目标备份读入内存：不存在/损坏时立即失败，不创建新备份、不删除任何既有备份
+      const payload = this.store.readBackup(backupId)
+      // 恢复前为当前状态留一份备份；即使保留份数裁剪掉目标文件，内存中的目标内容仍可恢复
       this.store.createBackup('manual')
-      this.store.restoreBackup(backupId)
+      this.store.applyBackup(payload)
       this.store.markAllPending()
       this.ensureDefaults()
       const connected = await this.connectedModelKeys()

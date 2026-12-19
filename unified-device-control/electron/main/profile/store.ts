@@ -504,7 +504,8 @@ export class ProfileStore {
     }
   }
 
-  restoreBackup(backupId: string): void {
+  /** 校验并读取备份到内存；不存在/损坏/版本不兼容时抛出，不修改任何状态或备份文件。 */
+  readBackup(backupId: string): { profiles: DeviceProfileRecord[]; activeByDevice: Record<string, string> } {
     const path = join(this.backupDir, backupId)
     if (!existsSync(path)) throw new ProfileError('备份不存在')
     let raw: unknown
@@ -520,9 +521,23 @@ export class ProfileStore {
       ...raw,
       schemaVersion: PROFILE_SCHEMA_VERSION,
     }, this.now())
+    return {
+      profiles: normalized.profiles,
+      activeByDevice: normalized.activeByDevice,
+    }
+  }
+
+  /** 应用已读入内存的备份快照（不触碰备份文件，也不触发裁剪）。 */
+  applyBackup(payload: { profiles: DeviceProfileRecord[]; activeByDevice: Record<string, string> }): void {
     const state = this.load()
-    state.profiles = normalized.profiles
-    state.activeByDevice = normalized.activeByDevice
+    state.profiles = JSON.parse(JSON.stringify(payload.profiles)) as DeviceProfileRecord[]
+    state.activeByDevice = { ...payload.activeByDevice }
+    this.persist(state)
+  }
+
+  restoreBackup(backupId: string): void {
+    const payload = this.readBackup(backupId)
+    this.applyBackup(payload)
     this.markAllPending()
   }
 
@@ -551,6 +566,9 @@ export class ProfileStore {
     text: string,
     capabilities: VerifiedCapabilityDef[],
   ): ImportedProfile {
+    if (new TextEncoder().encode(text).length > 256 * 1024) {
+      throw new ProfileError('配置文件过大（上限 256 KB）')
+    }
     let raw: unknown
     try {
       raw = JSON.parse(text)
@@ -564,9 +582,11 @@ export class ProfileStore {
     if (device.modelId !== modelId) throw new ProfileError('设备型号不匹配，未导入')
     const profileRaw = raw.profile
     if (!isRecord(profileRaw) || !isRecord(profileRaw.values)) throw new ProfileError('配置内容缺失')
+    const entries = Object.entries(profileRaw.values)
+    if (entries.length > 50) throw new ProfileError('配置字段过多（上限 50 项）')
     const allowed = new Map(capabilities.map((cap) => [cap.id as string, cap]))
     const values: Record<string, number | boolean> = {}
-    for (const [capabilityId, value] of Object.entries(profileRaw.values)) {
+    for (const [capabilityId, value] of entries) {
       const def = allowed.get(capabilityId)
       if (!def) throw new ProfileError(`配置包含未验证的能力：${capabilityId}`)
       if (typeof value !== 'number' && typeof value !== 'boolean') throw new ProfileError('配置内容不合法')

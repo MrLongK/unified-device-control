@@ -9,6 +9,7 @@ import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
 import { useHubStore } from '../state/hub-store'
 import { EMBED_STATE_LABEL, hubDisplayName, toRealDeviceViews } from '../lib/hub-view'
+import { customNameFor, displayNameFor } from '../lib/device-catalog'
 import type { IdentityResult } from '@shared/contracts'
 import type { RouteId } from '../app/routes'
 
@@ -24,6 +25,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
     hubs,
     identities,
     discoveryDevices,
+    catalog,
     error,
     actionError,
     busyHubId,
@@ -35,11 +37,9 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
   const [keyword, setKeyword] = useState('')
   const [picking, setPicking] = useState<IdentityResult | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // 设备库展示全部真实 HID 设备（含未识别/未登记/其他类别），不再以 kind 过滤隐藏设备
   const views = useMemo(
-    () =>
-      toRealDeviceViews(hubs, identities, discoveryDevices).filter(
-        (view) => view.kind === 'mouse' || view.kind === 'keyboard',
-      ),
+    () => toRealDeviceViews(hubs, identities, discoveryDevices),
     [hubs, identities, discoveryDevices],
   )
   const normalizedKeyword = keyword.trim().toLowerCase()
@@ -49,7 +49,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
     if (filter === 'unconfirmed' && view.match?.support.level !== 'unconfirmed') return false
     if (filter === 'unmatched' && view.match) return false
     if (normalizedKeyword === '') return true
-    const haystack = `${view.brand} ${view.displayName} ${view.productName ?? ''}`.toLowerCase()
+    const haystack = `${view.brand} ${view.displayName} ${customNameFor(catalog, view.modelId) ?? ''} ${view.productName ?? ''} ${view.modelId ?? ''}`.toLowerCase()
     return haystack.includes(normalizedKeyword)
   })
 
@@ -64,9 +64,10 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
       .catch((error: unknown) => setNotice(`选择失败：${error instanceof Error ? error.message : String(error)}`))
   }
 
-  const pickingName = picking
-    ? views.find((view) => view.deviceKey === picking.deviceKey)?.displayName ?? '该设备'
-    : ''
+  const pickingView = picking ? views.find((view) => view.deviceKey === picking.deviceKey) : undefined
+  const pickingName = pickingView
+    ? displayNameFor(catalog, pickingView.modelId, pickingView.displayName)
+    : '该设备'
 
   return (
     <PageShell
@@ -110,7 +111,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
                       </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-body font-medium text-ink">{view.displayName}</p>
+                          <p className="text-body font-medium text-ink">{displayNameFor(catalog, view.modelId, view.displayName)}</p>
                           <Badge tone={view.identityTone}>{view.identityLabel}</Badge>
                           {match && <Badge tone={view.supportTone}>{view.supportLabel}</Badge>}
                         </div>

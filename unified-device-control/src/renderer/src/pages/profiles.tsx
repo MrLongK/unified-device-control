@@ -14,17 +14,14 @@ import type {
   ProfileBackupEntry,
   ProfileBackupSettings,
   ProfileDevice,
-  ProfileStatus,
   ProfilesSnapshot,
   ProfileView,
 } from '@shared/contracts'
 
-const STATUS_META: Record<ProfileStatus, { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' | 'accent' }> = {
+const ACTIVE_STATUS_META: Record<'pending' | 'applied' | 'failed', { label: string; tone: 'success' | 'warning' | 'danger' }> = {
   applied: { label: '已应用', tone: 'success' },
   pending: { label: '等待同步', tone: 'warning' },
-  syncing: { label: '同步中', tone: 'accent' },
   failed: { label: '同步失败', tone: 'danger' },
-  'local-only': { label: '仅本机', tone: 'neutral' },
 }
 
 const REASON_LABEL: Record<ProfileBackupEntry['reason'], string> = {
@@ -66,6 +63,7 @@ export function ProfilesPage(): React.JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<{ deviceKey: string; profile: ProfileView } | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<ProfileBackupEntry | null>(null)
   const [retainDraft, setRetainDraft] = useState('7')
+  const [showAllBackups, setShowAllBackups] = useState(false)
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -140,6 +138,7 @@ export function ProfilesPage(): React.JSX.Element {
     const current = snapshot?.backupSettings.retain ?? 7
     const parsed = Number(retainDraft)
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 50) {
+      setNotice({ ok: false, text: '保留份数需为 1–50 的整数' })
       setRetainDraft(String(current))
       return
     }
@@ -149,6 +148,7 @@ export function ProfilesPage(): React.JSX.Element {
   const devices = snapshot?.devices ?? []
   const backupSettings = snapshot?.backupSettings ?? null
   const backups = snapshot?.backups ?? []
+  const visibleBackups = showAllBackups ? backups : backups.slice(0, 5)
 
   return (
     <PageShell title="配置中心">
@@ -261,9 +261,18 @@ export function ProfilesPage(): React.JSX.Element {
                         description={profileSummary(device, profile)}
                         action={
                           <div className="flex shrink-0 items-center gap-1">
-                            {profile.isActive && <Badge tone="success">当前</Badge>}
-                            {profile.isDefault && <Badge tone="outline">默认</Badge>}
-                            <Badge tone={STATUS_META[profile.status].tone}>{STATUS_META[profile.status].label}</Badge>
+                            {profile.isActive ? (
+                              <>
+                                <Badge tone="success">当前</Badge>
+                                {profile.status !== 'local-only' && (
+                                  <Badge tone={ACTIVE_STATUS_META[profile.status].tone}>
+                                    {ACTIVE_STATUS_META[profile.status].label}
+                                  </Badge>
+                                )}
+                              </>
+                            ) : (
+                              profile.isDefault && <Badge tone="outline">默认</Badge>
+                            )}
                           </div>
                         }
                       >
@@ -377,20 +386,34 @@ export function ProfilesPage(): React.JSX.Element {
                     </Tabs>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-3 py-2">
+                <div className="flex items-center justify-between gap-2 py-2">
                   <span className="text-caption text-ink-2">保留份数</span>
-                  <Input
-                    className="tabular h-[30px] w-[64px] text-right"
-                    inputMode="numeric"
-                    value={retainDraft}
-                    onChange={(event) => setRetainDraft(event.target.value)}
-                    onBlur={() => {
-                      void commitRetain()
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') event.currentTarget.blur()
-                    }}
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      className="tabular h-[30px] w-[56px] text-right"
+                      inputMode="numeric"
+                      aria-label="保留份数"
+                      value={retainDraft}
+                      onChange={(event) => setRetainDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          void commitRetain()
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy || retainDraft === String(backupSettings.retain)}
+                      onClick={() => {
+                        void commitRetain()
+                      }}
+                    >
+                      保存
+                    </Button>
+                  </div>
                 </div>
               </>
             )}
@@ -400,7 +423,7 @@ export function ProfilesPage(): React.JSX.Element {
                 <p className="mt-2 text-caption text-ink-3">暂无备份</p>
               ) : (
                 <ul className="mt-2 space-y-1">
-                  {backups.map((backup) => (
+                  {visibleBackups.map((backup) => (
                     <li key={backup.id} className="flex items-center justify-between gap-2 text-caption">
                       <span className="min-w-0 truncate text-ink-2">
                         {formatTime(backup.at)} · {REASON_LABEL[backup.reason]}
@@ -417,6 +440,18 @@ export function ProfilesPage(): React.JSX.Element {
                     </li>
                   ))}
                 </ul>
+              )}
+              {backups.length > 5 && (
+                <div className="mt-2 flex justify-center">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowAllBackups((current) => !current)}
+                  >
+                    {showAllBackups ? '收起' : `展开全部（${backups.length}）`}
+                  </Button>
+                </div>
               )}
             </div>
           </SectionCard>

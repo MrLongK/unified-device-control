@@ -2,10 +2,11 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **C1 配置档案完成 + S6-R1 真实能力验证 + 界面简洁化**（RS7 回报率真实读写；每设备配置档案、修改即自动保存并自动写入、同步状态、自动/定期备份与恢复、导入导出；诊断/演示控制收敛到「诊断」页）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口 |
-| 更新时间 | 2026-12-19（S6-R1 + UI 简洁化 + C1 配置档案） |
+| 当前阶段 | **D1 设备管理完成 + C1/S6-R1 缺陷修复完成**（自定义名称/分组/排序/折叠/搜索定位；配置档案、自动保存与写入、备份恢复；RS7 四档回报率均经真机 E4 验证）；S6 已解冻，S0–S5 保留；S7 原厂 Hub 窗口保留为补充/回退入口；平台模块（exec-platform 波次一）已交付独立模块，共享接线待波次二 |
+| 更新时间 | 2026-12-20（D1 + C1 修复 + 平台模块集成中） |
 | 阶段结论 | 在负责人选项 B 下实现 RS7 32B HID 报告协议模块/传输/适配器、受控 CLI、`KeyboardControlService`、`keyboard:rate-read`/`keyboard:rate-write`/`keyboard:lighting-read` IPC 与设备详情页“回报率”“灯光”卡片；真实设备 E3（GET 1000 Hz、GET 灯光）与 E4（1000→2000→回读→重开重读→恢复 1000）通过，`keyboard.polling_rate` `verified=true`、RS7 证据 `intake→verified`。随后整理全部页面文案与信息层级：去掉实现细节、证据与长说明，状态改为短标签，原「设置与诊断」拆为「设置」+「诊断」；`pnpm test` **98/98**（16 文件），typecheck/lint/build/smoke、`keyboard:ui-smoke`、`ui:routes-smoke`（9 页逐页加载，0 控制台错误）、`hid:discover` 通过；鼠标 Z1 仍休眠离线。随后完成 C1 配置档案：`ProfileStore`（本地 JSON + 备份）、`ProfileService`（自动保存/自动写入/同步状态/重连补同步/导入导出/恢复）、`profile:*` IPC 与 preload、真实「配置中心」页、设备详情回报率“选择即保存并写入”；`pnpm test` **114/114**（18 文件），`profile:smoke` 真实设备通过（1000→2000→回读→1000，备份 2 份），`ui:routes-smoke` 9 页通过；详见 `docs/C1-PROFILES.md` |
-| 下一阶段 | 前台应用/游戏自动切换配置（需前台窗口监测与关联管理）；鼠标 Z1 唤醒后 E3/E4；适配器体系、资源中心与平台基础能力（托盘/自启动/多语言） |
+| 阶段结论 | 在 C1/S6-R1 基础上完成 D1：`catalog.json` 目录存储（分组图标/颜色/顺序/折叠覆盖、自定义名称、设备归属与排序、搜索偏好）、`catalog:*` IPC/preload、设备页分组 UI（新建/编辑/删除分组、拖拽排序与移动、卡片重命名/移动、折叠、搜索与定位、高亮）、设置页搜索开关、侧栏/标题栏/详情/设备库自定义名称；并修复 lead 实测缺陷：P1 恢复备份丢失目标（先校验读入内存再恢复前备份）、配置档案标签（最多 2 个）、备份列表默认 5 条/展开、保留份数显式保存、灯光原始值标注、重复「打开原厂 Hub」去重、侧栏品牌重复、设备库全量 HID + 支持标签、F9 断连文案、F10 移除 syncing、F11 导入大小/字段限制；F1 按 lead 四档真机 E4 结果保持 1000/2000/4000/8000。`--data-dir` 已生效；`pnpm test` **204/204**（27 文件），typecheck/lint/build/smoke、`ui:routes-smoke`、`keyboard:ui-smoke`、`catalog:ui-smoke`（18 项全部通过）、`--catalog-persist-check`（重启后持久化 ok）通过；详见 `docs/DEVICE-MANAGEMENT.md`、`docs/FIXES-2026-12-19.md` |
+| 下一阶段 | lead 复核后提交并交 exec-platform 波次二接线（托盘/自启动/自动切换/设置）；鼠标 Z1 唤醒后 E3/E4；适配器体系、资源中心与多语言、安装包 |
 
 ## 各阶段实测结果
 
@@ -220,6 +221,15 @@
 | 测试/门禁 | `pnpm test` **79/79**（14 文件）；typecheck / lint / build / smoke 通过；`pnpm hub:open-smoke` 独立窗口 ok=true（loading→ready→idle）；`hid:discover` 只读 6 设备/23 接口；`identity:map` 3 identified + 3 unknown，全部 `writeAllowed=false` |
 | 截图 | 修改前（嵌入错误方案）`tools/ui-recon/kmhub-atk-final.png`；修改后自绘主界面 `tools/ui-recon/kmhub-own-main.png`、展开侧栏 `kmhub-own-expanded.png`、独立 Hub 入口 `kmhub-own-hub.png`、独立官方窗口 `kmhub-own-hub-window.png`、设备详情 `kmhub-own-detail.png`（本地） |
 | 边界 | 未修改 S6 HID 协议；`writeAllowed=false` 未改；未做 ATK 桌面客户端自动拉起（未确认安全启动契约）；原厂 Hub 仍由官方页面负责参数写入；旧嵌入文档 `docs/ATK-UI-REFACTOR.md` 已标注历史 |
+
+## D1 设备管理 + 本轮缺陷修复（2026-12-19/20）
+
+| 项 | 结果 |
+| --- | --- |
+| D1 交付 | `electron/main/catalog/{store,service}.ts`、catalog 契约/IPC/preload、`lib/device-catalog.ts`、设备页分组/搜索/拖拽/弹窗、卡片重命名/移动、侧栏/标题栏/详情/设备库自定义名、设置页搜索开关、`--data-dir`、`--catalog-ui-smoke`、`--catalog-persist-check`、`docs/DEVICE-MANAGEMENT.md` |
+| 修复 | P1 恢复备份顺序（先读入内存→恢复前备份→应用）；P3 档案标签≤2、备份列表默认 5 条+展开、保留份数显式保存；P2 灯光原始值标注；P3 重复 Hub 按钮去重；P3 侧栏/标题栏品牌去重；P2 设备库全量 HID + 「支持已登记/支持未确认」；F9 断连文案；F10 移除 syncing；F11 导入 ≤256KB/≤50 字段；F1 按 lead 四档 E4 保持四档；详见 `docs/FIXES-2026-12-19.md` |
+| 验证 | typecheck/lint/build/smoke 通过；`pnpm test` **204/204**（27 文件；catalog-store 9 / device-catalog 5 / 新增 restore 回归 3 + store 2）；`ui:routes-smoke` 9 页 0 控制台错误；`keyboard:ui-smoke` 通过（灯光原始值、四档、1000 Hz）；`catalog:ui-smoke` **18/18**；`--catalog-persist-check` **ok=true**（新进程同目录：分组/名称/顺序/折叠/搜索设置保持）；`--data-dir` 实测生效 |
+| 未包含 | 首页未登记键鼠（设备库已全量只读可见）；未知设备无候选可选（歧义可选/已识别可确认）；真实鼠标拖拽由 lead 手工实测，自动化覆盖 API+UI 折叠/删除/搜索；真机 profile:smoke 本轮未复跑 |
 
 ## C1 配置档案、自动保存与同步（2026-12-19）
 

@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
-import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged } from './ipc'
+import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged, broadcastCatalogChanged } from './ipc'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
 import { CapabilityService } from './capability/service'
 import { DeviceRegistry, MOCK_DEVICES } from './mock/registry'
@@ -34,6 +34,8 @@ import { HubShowcaseService } from './hub/showcase'
 import { KeyboardControlService } from './control/keyboard-control'
 import { ProfileService } from './profile/service'
 import { ProfileStore } from './profile/store'
+import { CatalogService } from './catalog/service'
+import { CatalogStore } from './catalog/store'
 import { MODEL_RULES } from './identity/rules'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
@@ -50,6 +52,9 @@ const isS6KeyboardVerifyMode = s6KeyboardVerifyArg !== undefined
 const isKeyboardUiSmokeMode = process.argv.includes('--keyboard-ui-smoke')
 const isUiRoutesSmokeMode = process.argv.includes('--ui-routes-smoke')
 const isProfileSmokeMode = process.argv.includes('--profile-smoke')
+const isCatalogUiSmokeMode = process.argv.includes('--catalog-ui-smoke')
+const isCatalogPersistCheckMode = process.argv.includes('--catalog-persist-check')
+const dataDirArg = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
 const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
 const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
@@ -80,6 +85,7 @@ function createRuntime(): {
   showcase: HubShowcaseService
   keyboard: KeyboardControlService
   profiles: ProfileService
+  catalog: CatalogService
 } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
@@ -106,6 +112,7 @@ function createRuntime(): {
     emit: broadcastProfileChanged,
   })
   profileService = profiles
+  const catalog = new CatalogService(new CatalogStore(app.getPath('userData')), broadcastCatalogChanged)
   const hub = new HubController()
   hub.onStateChange(broadcastHubState)
   const showcase = new HubShowcaseService({
@@ -116,7 +123,7 @@ function createRuntime(): {
     assets: new HubAssetService(),
     presence: new DevicePresenceStore(join(app.getPath('userData'), 'device-presence.json')),
   })
-  return { service, hid, locks, identity, hub, showcase, keyboard, profiles }
+  return { service, hid, locks, identity, hub, showcase, keyboard, profiles, catalog }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -492,7 +499,7 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
             return heading ? heading.parentElement?.parentElement?.parentElement ?? null : null
           }
           const card = findCard('回报率')
-          const lightingCard = findCard('灯光')
+          const lightingCard = findCard('灯光（原始值）')
           const status = document.querySelector('[role="status"]')
           const buttons = Array.from(document.querySelectorAll('button')).filter((b) => /Hz$/.test(b.textContent || '')).map((b) => ({
             label: (b.textContent || '').trim(),
@@ -519,7 +526,7 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
     while (
       Date.now() < deadline &&
       (!state.hasSection ||
-        (state.statusText !== '读取成功' && state.statusText !== '设备未连接') ||
+        (state.statusText !== '读取成功' && state.statusText !== '未连接') ||
         !state.hasLighting ||
         !state.lightingText.includes('读取成功'))
     ) {
@@ -533,9 +540,10 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
     const lightingOk =
       state.hasLighting &&
       state.lightingText.includes('读取成功') &&
-      state.lightingText.includes('模式') &&
+      state.lightingText.includes('模式（原始值）') &&
       state.lightingText.includes('127') &&
       state.lightingText.includes('255, 0, 0') &&
+      state.lightingText.includes('亮度（原始值）') &&
       state.lightingText.includes('只读')
     const ok =
       state.hasSection &&
@@ -694,6 +702,356 @@ async function runProfileSmokeMode(): Promise<void> {
   app.exit(exitCode)
 }
 
+/**
+ * D1 目录界面回归 smoke：使用临时 userData（不污染真实目录设置），
+ * 在真实渲染进程中验证分组创建/空组默认折叠、自定义名称、移动、搜索定位、折叠切换与设置联动。
+ * 仅操作本地目录数据，不触达真实设备写入。
+ */
+
+/**
+ * D1 目录界面回归 smoke：默认使用临时 userData（不污染真实目录设置）；
+ * 传入 --data-dir=<dir> 时使用该目录（便于重启后持久化复核）。
+ * 通过真实 IPC 建立分组/自定义名称/移动/顺序/搜索偏好，再重载页面验证渲染与持久化；
+ * 折叠、删除、设置开关通过真实 UI 点击验证。仅操作本地目录数据，不触达真实设备写入。
+ */
+async function runCatalogUiSmokeMode(): Promise<void> {
+  const providedDir = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
+  const tempRoot = providedDir ?? join(app.getPath('temp'), `kmhub-catalog-smoke-${Date.now()}`)
+  mkdirSync(tempRoot, { recursive: true })
+  app.setPath('userData', tempRoot)
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const exec = <T,>(script: string): Promise<T> => window.webContents.executeJavaScript(script, true) as Promise<T>
+  const load = async (route: string): Promise<void> => {
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route, theme: 'dark' } })
+    await pause(1400)
+  }
+  const checks: Array<{ id: string; ok: boolean; detail?: string }> = []
+  const check = (id: string, ok: boolean, detail?: string): void => {
+    checks.push({ id, ok, ...(detail !== undefined ? { detail } : {}) })
+  }
+  const setSearchInput = (value: string): Promise<boolean> =>
+    exec<boolean>(`(() => {
+      const input = document.querySelector('input[aria-label="搜索设备或分组"]')
+      if (!input) return false
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(input, ${JSON.stringify(value)})
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    })()`)
+  const clickSearchResult = (value: string): Promise<boolean> =>
+    exec<boolean>(`(() => {
+      const panel = document.querySelector('[data-testid="catalog-search-results"]')
+      if (!panel) return false
+      const button = Array.from(panel.querySelectorAll('button')).find((b) => (b.textContent || '').includes(${JSON.stringify(value)}))
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
+  let exitCode = 0
+  try {
+    await load('devices')
+    const initial = await exec<{ ungroupedCards: number; cards: number; searchInput: boolean; title: string }>(`(() => ({
+      ungroupedCards: document.querySelectorAll('[data-testid="device-group-ungrouped"] [data-testid="home-device-card"]').length,
+      cards: document.querySelectorAll('[data-testid="home-device-card"]').length,
+      searchInput: !!document.querySelector('input[aria-label="搜索设备或分组"]'),
+      title: (document.querySelector('h1') || {}).textContent || '',
+    }))()`)
+    check('initial', initial.ungroupedCards === 2 && initial.cards === 2 && initial.searchInput && initial.title === '我的设备', JSON.stringify(initial))
+
+    // 通过真实 IPC 建立目录数据，随后重载页面验证持久化与渲染
+    const groups = await exec<{ officeId: string | null; gamingId: string | null }>(`(async () => {
+      const office = await window.deviceAPI.createCatalogGroup({ name: '办公', icon: 'briefcase', color: '#3b82f6' })
+      const gaming = await window.deviceAPI.createCatalogGroup({ name: '竞技', icon: 'gamepad', color: '#ff5a1f' })
+      const find = (snapshot, name) => { const g = snapshot.groups.find((item) => item.name === name); return g ? g.id : null }
+      return { officeId: find(office.snapshot, '办公'), gamingId: find(gaming.snapshot, '竞技') }
+    })()`)
+    if (!groups.officeId || !groups.gamingId) throw new Error('创建分组失败')
+    const officeId = groups.officeId
+    const gamingId = groups.gamingId
+    const setup = await exec<{ ok: boolean; message: string }>(`(async () => {
+      const a = await window.deviceAPI.setCatalogDeviceName({ modelId: 'atk.aero-rs7-rgb', deviceKey: 'hid:373b:1044:atk-rs7-rgb', name: '我的 RS7' })
+      const b = await window.deviceAPI.moveCatalogDevice({ modelId: 'atk.aero-rs7-rgb', deviceKey: 'hid:373b:1044:atk-rs7-rgb', groupId: '${gamingId}' })
+      const c = await window.deviceAPI.reorderCatalogGroups(['${gamingId}', '${officeId}'])
+      return { ok: a.ok && b.ok && c.ok, message: [a.message, b.message, c.message].join(' / ') }
+    })()`)
+    check('setup data', setup.ok, setup.message)
+
+    await load('devices')
+    const afterReload = await exec<{
+      names: Array<string | null>
+      gamingCards: number
+      officeCards: number
+      officeExpanded: string | null
+      ungroupedCards: number
+      customCard: boolean
+      officialKept: boolean
+      headerCustom: boolean
+      sidebarCustom: boolean
+      sidebarDup: boolean
+    }>(`(() => {
+      const sections = Array.from(document.querySelectorAll('[data-testid="device-group"]'))
+      const gaming = document.querySelector('[data-testid="device-group"][data-group-id="${gamingId}"]')
+      const office = document.querySelector('[data-testid="device-group"][data-group-id="${officeId}"]')
+      const ungrouped = document.querySelector('[data-testid="device-group-ungrouped"]')
+      const customCard = document.querySelector('[data-device-name="我的 RS7"]')
+      const officeBtn = office ? office.querySelector('button[aria-expanded]') : null
+      const headerText = (document.querySelector('header') || {}).textContent || ''
+      const sidebarTitles = Array.from(document.querySelectorAll('aside button')).map((b) => b.getAttribute('title') || '')
+      return {
+        names: sections.map((el) => el.getAttribute('data-group-name')),
+        gamingCards: gaming ? gaming.querySelectorAll('[data-testid="home-device-card"]').length : -1,
+        officeCards: office ? office.querySelectorAll('[data-testid="home-device-card"]').length : -1,
+        officeExpanded: officeBtn ? officeBtn.getAttribute('aria-expanded') : null,
+        ungroupedCards: ungrouped ? ungrouped.querySelectorAll('[data-testid="home-device-card"]').length : -1,
+        customCard: !!customCard,
+        officialKept: !!customCard && (customCard.textContent || '').includes('ATK RS7'),
+        headerCustom: headerText.includes('我的 RS7'),
+        sidebarCustom: sidebarTitles.some((item) => item.includes('我的 RS7')),
+        sidebarDup: sidebarTitles.some((item) => item.includes('ATK ATK')),
+      }
+    })()`)
+    check('persist groups/name/order/move', 
+      JSON.stringify(afterReload.names) === JSON.stringify(['竞技', '办公']) &&
+        afterReload.gamingCards === 1 &&
+        afterReload.officeCards === 0 &&
+        afterReload.officeExpanded === 'false' &&
+        afterReload.ungroupedCards === 1,
+      JSON.stringify({ names: afterReload.names, gaming: afterReload.gamingCards, office: afterReload.officeCards, officeExpanded: afterReload.officeExpanded, ungrouped: afterReload.ungroupedCards }))
+    check('custom name shown', afterReload.customCard && afterReload.officialKept && afterReload.headerCustom && afterReload.sidebarCustom && !afterReload.sidebarDup,
+      JSON.stringify({ card: afterReload.customCard, official: afterReload.officialKept, header: afterReload.headerCustom, sidebar: afterReload.sidebarCustom, dup: afterReload.sidebarDup }))
+
+    // 搜索：分组名命中带出组内设备；点击设备结果定位（清空搜索、高亮卡片）
+    const typed = await setSearchInput('竞技')
+    await pause(450)
+    const searchPanel = await exec<{ exists: boolean; text: string }>(`(() => {
+      const panel = document.querySelector('[data-testid="catalog-search-results"]')
+      return { exists: !!panel, text: panel ? panel.textContent || '' : '' }
+    })()`)
+    check('search results', typed && searchPanel.exists && searchPanel.text.includes('竞技') && searchPanel.text.includes('我的 RS7') && searchPanel.text.includes('ATK'), searchPanel.text.slice(0, 160))
+
+    const clicked = await clickSearchResult('我的 RS7')
+    await pause(450)
+    const located = await exec<{ panelGone: boolean; highlighted: boolean; keywordCleared: boolean }>(`(() => {
+      const card = document.querySelector('[data-device-name="我的 RS7"]')
+      const input = document.querySelector('input[aria-label="搜索设备或分组"]')
+      return {
+        panelGone: !document.querySelector('[data-testid="catalog-search-results"]'),
+        highlighted: !!card && (card.className || '').includes('ring-2'),
+        keywordCleared: !input || input.value === '',
+      }
+    })()`)
+    check('locate device', clicked && located.panelGone && located.highlighted && located.keywordCleared, JSON.stringify(located))
+
+    // 折叠（UI 点击）与跨重载持久化
+    const clickGroupHeader = (groupId: string): Promise<boolean> =>
+      exec<boolean>(`(() => {
+        const section = document.querySelector('[data-testid="device-group"][data-group-id="${groupId}"]')
+        if (!section) return false
+        const button = section.querySelector('button[aria-expanded]')
+        if (!button) return false
+        button.click()
+        return true
+      })()`)
+    const groupState = (groupId: string): Promise<{ expanded: string | null; cards: number }> =>
+      exec<{ expanded: string | null; cards: number }>(`(() => {
+        const section = document.querySelector('[data-testid="device-group"][data-group-id="${groupId}"]')
+        if (!section) return { expanded: 'missing', cards: -1 }
+        const button = section.querySelector('button[aria-expanded]')
+        return { expanded: button ? button.getAttribute('aria-expanded') : null, cards: section.querySelectorAll('[data-testid="home-device-card"]').length }
+      })()`)
+    const beforeToggleState = await groupState(gamingId)
+    await clickGroupHeader(gamingId)
+    await pause(500)
+    const collapsedNow = await groupState(gamingId)
+    check('collapse via UI', beforeToggleState.expanded === 'true' && collapsedNow.expanded === 'false' && collapsedNow.cards === 0, JSON.stringify({ before: beforeToggleState, after: collapsedNow }))
+    await load('devices')
+    const collapsedPersisted = await groupState(gamingId)
+    check('collapse persisted', collapsedPersisted.expanded === 'false' && collapsedPersisted.cards === 0, JSON.stringify(collapsedPersisted))
+    await clickGroupHeader(gamingId)
+    await pause(500)
+    const expandedNow = await groupState(gamingId)
+    check('expand via UI', expandedNow.expanded === 'true' && expandedNow.cards === 1, JSON.stringify(expandedNow))
+    await load('devices')
+    const expandedPersisted = await groupState(gamingId)
+    check('expand persisted', expandedPersisted.expanded === 'true' && expandedPersisted.cards === 1, JSON.stringify(expandedPersisted))
+
+    // 空分组默认折叠 → 点击展开 → 重载后保持展开
+    await clickGroupHeader(officeId)
+    await pause(500)
+    const officeExpandedNow = await exec<{ expanded: string | null; emptyHint: boolean }>(`(() => {
+      const section = document.querySelector('[data-testid="device-group"][data-group-id="${officeId}"]')
+      if (!section) return { expanded: 'missing', emptyHint: false }
+      const button = section.querySelector('button[aria-expanded]')
+      return { expanded: button ? button.getAttribute('aria-expanded') : null, emptyHint: (section.textContent || '').includes('拖入设备到此分组') }
+    })()`)
+    check('empty group expand', officeExpandedNow.expanded === 'true' && officeExpandedNow.emptyHint, JSON.stringify(officeExpandedNow))
+    await load('devices')
+    const officeExpandedPersisted = await exec<{ expanded: string | null; emptyHint: boolean }>(`(() => {
+      const section = document.querySelector('[data-testid="device-group"][data-group-id="${officeId}"]')
+      if (!section) return { expanded: 'missing', emptyHint: false }
+      const button = section.querySelector('button[aria-expanded]')
+      return { expanded: button ? button.getAttribute('aria-expanded') : null, emptyHint: (section.textContent || '').includes('拖入设备到此分组') }
+    })()`)
+    check('empty group expand persisted', officeExpandedPersisted.expanded === 'true' && officeExpandedPersisted.emptyHint, JSON.stringify(officeExpandedPersisted))
+
+    // 删除分组（UI 点击 + 确认弹窗）→ 重载后保持消失
+    const clickedDelete = await exec<boolean>(`(() => {
+      const section = document.querySelector('[data-testid="device-group"][data-group-id="${officeId}"]')
+      if (!section) return false
+      const button = section.querySelector('button[title="删除分组"]')
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
+    await pause(400)
+    const confirmedDelete = await exec<boolean>(`(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      if (!dialog) return false
+      const button = Array.from(dialog.querySelectorAll('button')).find((item) => (item.textContent || '').trim() === '删除')
+      if (!button) return false
+      button.click()
+      return true
+    })()`)
+    await pause(600)
+    const officeGone = await exec<boolean>(`!document.querySelector('[data-testid="device-group"][data-group-id="${officeId}"]')`)
+    check('delete group via UI', clickedDelete && confirmedDelete && officeGone, JSON.stringify({ clickedDelete, confirmedDelete, officeGone }))
+    await load('devices')
+    const officeGonePersisted = await exec<boolean>(`!document.querySelector('[data-testid="device-group"][data-group-id="${officeId}"]')`)
+    check('delete group persisted', officeGonePersisted)
+
+    // 搜索自动打开设备页：持久化 autoOpen=true → 重载 → 搜索点击 → 进入设备详情
+    await exec(`(async () => { const r = await window.deviceAPI.updateCatalogSearch({ autoOpen: true }); return r.ok })()`)
+    await pause(300)
+    await load('devices')
+    await setSearchInput('我的')
+    await pause(450)
+    await clickSearchResult('我的 RS7')
+    await pause(900)
+    const opened = await exec<{ text: string; head: string; hubButtons: number; hzButtons: string[] }>(`(() => {
+      const text = document.body.innerText
+      return {
+        text,
+        head: text.replace(/\\s+/g, ' ').slice(0, 160),
+        hubButtons: Array.from(document.querySelectorAll('button')).filter((b) => (b.textContent || '').includes('打开原厂 Hub')).length,
+        hzButtons: Array.from(document.querySelectorAll('button')).filter((b) => /Hz$/.test(b.textContent || '')).map((b) => (b.textContent || '').trim()),
+      }
+    })()`)
+    check('search auto-open detail', opened.text.includes('设备详情') && opened.text.includes('我的 RS7') && opened.text.includes('官方名称') && opened.text.includes('灯光（原始值）'), opened.head)
+    check('detail dedupe + verified rates + raw lighting', opened.hubButtons === 1 && JSON.stringify(opened.hzButtons) === JSON.stringify(['1000 Hz', '2000 Hz', '4000 Hz', '8000 Hz']), JSON.stringify({ hubButtons: opened.hubButtons, hzButtons: opened.hzButtons }))
+
+    // 设置：搜索开关反映已保存值；通过 UI 切换 autoExpand → 重载后保持
+    await load('settings')
+    const switchesBefore = await exec<string[]>(`Array.from(document.querySelectorAll('button[role="switch"]')).map((s) => s.getAttribute('aria-checked'))`)
+    check('settings reflect saved', switchesBefore.length === 2 && switchesBefore[0] === 'true' && switchesBefore[1] === 'true', JSON.stringify(switchesBefore))
+    await exec(`(() => { const list = document.querySelectorAll('button[role="switch"]'); if (list[0]) list[0].click(); return true })()`)
+    await pause(600)
+    await load('settings')
+    const switchesAfter = await exec<string[]>(`Array.from(document.querySelectorAll('button[role="switch"]')).map((s) => s.getAttribute('aria-checked'))`)
+    check('settings toggle persisted', switchesAfter[0] === 'false' && switchesAfter[1] === 'true', JSON.stringify(switchesAfter))
+
+    // 设备库：显示全部真实 HID（含未识别/未登记）与支持标签；自定义名称生效
+    await load('library')
+    const library = await exec<{ custom: boolean; unknown: boolean; supportUnconfirmed: boolean; supportRegistered: boolean }>(`(() => {
+      const text = document.body.innerText
+      return {
+        custom: text.includes('我的 RS7'),
+        unknown: text.includes('未识别'),
+        supportUnconfirmed: text.includes('支持未确认'),
+        supportRegistered: text.includes('支持已登记'),
+      }
+    })()`)
+    check('library all devices + support labels', library.custom && library.unknown && library.supportUnconfirmed && library.supportRegistered, JSON.stringify(library))
+  } catch (error) {
+    exitCode = 2
+    checks.push({ id: 'exception', ok: false, detail: describeError(error).message })
+  } finally {
+    runtime.hid.stop()
+    if (!window.isDestroyed()) window.destroy()
+    if (!providedDir) {
+      try { rmSync(tempRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+    }
+  }
+  const ok = checks.length > 0 && checks.every((item) => item.ok)
+  process.stdout.write(`CATALOG_UI_SMOKE=${JSON.stringify({ ok, dataDir: providedDir ?? 'temp-auto', checks }, null, 2)}\n`)
+  if (!ok && exitCode === 0) exitCode = 1
+  app.exit(exitCode)
+}
+
+/**
+ * D1 重启后持久化只读复核：配合 --data-dir 使用，不修改任何数据；
+ * 输出目录快照与首页 DOM 状态，用于验证分组/名称/顺序/折叠/搜索开关在进程重启后保持。
+ */
+async function runCatalogPersistCheckMode(): Promise<void> {
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const exec = <T,>(script: string): Promise<T> => window.webContents.executeJavaScript(script, true) as Promise<T>
+  let exitCode = 0
+  let ok = false
+  let detail: unknown = null
+  try {
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'devices', theme: 'dark' } })
+    await pause(1500)
+    const state = await exec<{
+      groups: Array<{ name: string; collapsed: boolean | null }>
+      names: Array<{ modelId: string; customName: string | null; groupId: string | null; order: number }>
+      search: { autoExpand: boolean; autoOpen: boolean }
+      domGroups: Array<string | null>
+      gamingExpanded: string | null
+      gamingCards: number
+      customCard: boolean
+      ungroupedCards: number
+      sidebarDup: boolean
+    }>(`(async () => {
+      const snapshot = await window.deviceAPI.getCatalogSnapshot()
+      const sections = Array.from(document.querySelectorAll('[data-testid="device-group"]'))
+      const gaming = sections[0]
+      const card = document.querySelector('[data-device-name="我的 RS7"]')
+      const sidebarTitles = Array.from(document.querySelectorAll('aside button')).map((b) => b.getAttribute('title') || '')
+      return {
+        groups: snapshot.groups.map((g) => ({ name: g.name, collapsed: g.collapsed })),
+        names: snapshot.devices.map((d) => ({ modelId: d.modelId, customName: d.customName, groupId: d.groupId, order: d.order })),
+        search: snapshot.search,
+        domGroups: sections.map((s) => s.getAttribute('data-group-name')),
+        gamingExpanded: gaming ? (gaming.querySelector('button[aria-expanded]') || {}).getAttribute('aria-expanded') : null,
+        gamingCards: gaming ? gaming.querySelectorAll('[data-testid="home-device-card"]').length : -1,
+        customCard: !!card,
+        ungroupedCards: document.querySelectorAll('[data-testid="device-group-ungrouped"] [data-testid="home-device-card"]').length,
+        sidebarDup: sidebarTitles.some((item) => item.includes('ATK ATK')),
+      }
+    })()`)
+    const byModel = (modelId: string) => state.names.find((item) => item.modelId === modelId)
+    ok =
+      state.groups.length === 1 &&
+      state.groups[0]?.name === '竞技' &&
+      state.groups[0]?.collapsed === false &&
+      JSON.stringify(state.domGroups) === JSON.stringify(['竞技']) &&
+      state.gamingExpanded === 'true' &&
+      state.gamingCards === 1 &&
+      state.customCard &&
+      state.ungroupedCards === 1 &&
+      byModel('atk.aero-rs7-rgb')?.customName === '我的 RS7' &&
+      byModel('atk.aero-rs7-rgb')?.groupId === state.names.find((item) => item.customName === '我的 RS7')?.groupId &&
+      state.search.autoExpand === false &&
+      state.search.autoOpen === true &&
+      !state.sidebarDup
+    detail = state
+  } catch (error) {
+    exitCode = 2
+    detail = { error: describeError(error).message }
+  } finally {
+    runtime.hid.stop()
+    if (!window.isDestroyed()) window.destroy()
+  }
+  process.stdout.write(`CATALOG_PERSIST_CHECK=${JSON.stringify({ ok, detail }, null, 2)}\n`)
+  if (!ok && exitCode === 0) exitCode = 1
+  app.exit(exitCode)
+}
+
 async function runHubProbeMode(): Promise<void> {
   const outArg = readArg('hub-probe-out')
   const waitArg = readArg('hub-probe-wait-ms')
@@ -830,6 +1188,14 @@ async function runCaptureMode(): Promise<void> {
 }
 
 void app.whenReady().then(async () => {
+  if (dataDirArg) {
+    try {
+      mkdirSync(dataDirArg, { recursive: true })
+      app.setPath('userData', dataDirArg)
+    } catch {
+      // 无效 --data-dir 时回退默认 userData
+    }
+  }
   if (isEnumerateMode) {
     await runEnumerateMode()
     return
@@ -868,6 +1234,14 @@ void app.whenReady().then(async () => {
   }
   if (isProfileSmokeMode) {
     await runProfileSmokeMode()
+    return
+  }
+  if (isCatalogUiSmokeMode) {
+    await runCatalogUiSmokeMode()
+    return
+  }
+  if (isCatalogPersistCheckMode) {
+    await runCatalogPersistCheckMode()
     return
   }
   if (isHubProbeMode) {

@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Keyboard, Mouse, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useHubStore } from '../state/hub-store'
 import { DEVICE_CONNECTION_META } from '../lib/hub-view'
+import { displayNameFor, groupNameFor } from '../lib/device-catalog'
 import { ROUTES, type RouteDef, type RouteId } from './routes'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
@@ -61,7 +62,7 @@ export function Sidebar({
   onToggle: () => void
   onNavigate: (route: RouteId) => void
 }): React.JSX.Element {
-  const { hubs, showcase, activeDeviceKey, setActiveDeviceKey, loading } = useHubStore()
+  const { hubs, showcase, catalog, activeDeviceKey, setActiveDeviceKey, loading } = useHubStore()
   const devices = useMemo(
     () => showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard'),
     [showcase],
@@ -133,7 +134,10 @@ export function Sidebar({
             const Icon = item.kind === 'keyboard' ? Keyboard : Mouse
             const meta = DEVICE_CONNECTION_META[item.connection]
             const active = item.key === activeDeviceKey
-            const tooltip = item.brand + ' ' + item.displayName + ' · ' + meta.label
+            const name = displayNameFor(catalog, item.modelId, item.displayName)
+            const groupName = groupNameFor(catalog, item.modelId)
+            // 悬停提示只显示名称与状态，不再前置品牌（官方名称已含品牌，自定义名称保持原样）
+            const tooltip = name + ' · ' + meta.label
             return (
               <li key={item.key}>
                 <button
@@ -168,15 +172,14 @@ export function Sidebar({
                   {expanded && (
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate text-caption font-medium text-ink">{item.displayName}</span>
+                        <span className="truncate text-caption font-medium text-ink">{name}</span>
                         <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-ink-3">
                           <StatusDot tone={meta.tone} />
                           {meta.label}
                         </span>
                       </span>
                       <span className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-ink-3">
-                        {item.brand}
-                        {item.hubName ? ' · ' + item.hubName : ''}
+                        {groupName !== '未分组' ? groupName : item.hubName ?? ''}
                       </span>
                     </span>
                   )}

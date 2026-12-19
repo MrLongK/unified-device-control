@@ -470,12 +470,152 @@ export const keyboardLightingStateSchema = z
 
 export type KeyboardLightingState = z.infer<typeof keyboardLightingStateSchema>
 
+/** ---------------- D1：设备目录（自定义名称 / 分组 / 排序 / 搜索）契约 ---------------- */
+
+export const catalogGroupIconSchema = z.enum([
+  'folder',
+  'star',
+  'gamepad',
+  'briefcase',
+  'home',
+  'mouse',
+  'keyboard',
+  'headphones',
+  'zap',
+  'layers',
+])
+
+export type CatalogGroupIcon = z.infer<typeof catalogGroupIconSchema>
+
+export const catalogGroupSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1).max(16),
+    icon: catalogGroupIconSchema,
+    color: z.string().regex(/^#[0-9a-f]{6}$/i),
+    /** null = 自动（空分组折叠、非空展开）；true/false = 用户手动覆盖 */
+    collapsed: z.boolean().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .strict()
+
+export type CatalogGroup = z.infer<typeof catalogGroupSchema>
+
+export const catalogDeviceSchema = z
+  .object({
+    modelId: z.string().min(1),
+    deviceKey: z.string().min(1).nullable(),
+    customName: z.string().min(1).nullable(),
+    groupId: z.string().min(1).nullable(),
+    order: z.number().int().min(0),
+    updatedAt: z.string(),
+  })
+  .strict()
+
+export type CatalogDevice = z.infer<typeof catalogDeviceSchema>
+
+export const catalogSearchSettingsSchema = z
+  .object({ autoExpand: z.boolean(), autoOpen: z.boolean() })
+  .strict()
+
+export type CatalogSearchSettings = z.infer<typeof catalogSearchSettingsSchema>
+
+export const catalogSnapshotSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    groups: z.array(catalogGroupSchema),
+    devices: z.array(catalogDeviceSchema),
+    ungroupedCollapsed: z.boolean().nullable(),
+    search: catalogSearchSettingsSchema,
+    updatedAt: z.string(),
+  })
+  .strict()
+
+export type CatalogSnapshot = z.infer<typeof catalogSnapshotSchema>
+
+export const catalogActionResultSchema = z
+  .object({ ok: z.boolean(), message: z.string(), snapshot: catalogSnapshotSchema })
+  .strict()
+
+export type CatalogActionResult = z.infer<typeof catalogActionResultSchema>
+
+export const catalogCreateGroupInputSchema = z
+  .object({
+    name: z.string().min(1).max(40),
+    icon: catalogGroupIconSchema.optional(),
+    color: z.string().max(16).optional(),
+  })
+  .strict()
+
+export type CatalogCreateGroupInput = z.infer<typeof catalogCreateGroupInputSchema>
+
+export const catalogUpdateGroupInputSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1).max(40).optional(),
+    icon: catalogGroupIconSchema.optional(),
+    color: z.string().max(16).optional(),
+  })
+  .strict()
+
+export type CatalogUpdateGroupInput = z.infer<typeof catalogUpdateGroupInputSchema>
+
+export const catalogGroupIdInputSchema = z.object({ id: z.string().min(1) }).strict()
+
+export const catalogReorderGroupsInputSchema = z
+  .object({ ids: z.array(z.string().min(1)).max(100) })
+  .strict()
+
+export const catalogCollapseInputSchema = z
+  .object({ id: z.string().min(1), collapsed: z.boolean().nullable() })
+  .strict()
+
+export type CatalogCollapseInput = z.infer<typeof catalogCollapseInputSchema>
+
+export const catalogSetDeviceNameInputSchema = z
+  .object({
+    modelId: z.string().min(1),
+    deviceKey: z.string().min(1).nullable().optional(),
+    name: z.string().max(40),
+  })
+  .strict()
+
+export type CatalogSetDeviceNameInput = z.infer<typeof catalogSetDeviceNameInputSchema>
+
+export const catalogMoveDeviceInputSchema = z
+  .object({
+    modelId: z.string().min(1),
+    deviceKey: z.string().min(1).nullable().optional(),
+    groupId: z.string().min(1).nullable(),
+    beforeModelId: z.string().min(1).nullable().optional(),
+  })
+  .strict()
+
+export type CatalogMoveDeviceInput = z.infer<typeof catalogMoveDeviceInputSchema>
+
+export const catalogReorderDevicesInputSchema = z
+  .object({ groupId: z.string().min(1).nullable(), orderedModelIds: z.array(z.string().min(1)).max(200) })
+  .strict()
+
+export type CatalogReorderDevicesInput = z.infer<typeof catalogReorderDevicesInputSchema>
+
+export const catalogSearchSettingsInputSchema = z
+  .object({ autoExpand: z.boolean().optional(), autoOpen: z.boolean().optional() })
+  .strict()
+
+export type CatalogSearchSettingsInput = z.infer<typeof catalogSearchSettingsInputSchema>
+
+export const catalogChangedEventSchema = z.object({ at: z.string() }).strict()
+
+export type CatalogChangedEvent = z.infer<typeof catalogChangedEventSchema>
+
 /** ---------------- C1：配置档案契约 ---------------- */
 
 export const profileSyncStateSchema = z.enum(['local-only', 'pending', 'applied', 'failed'])
 export type ProfileSyncState = z.infer<typeof profileSyncStateSchema>
 
-export const profileStatusSchema = z.enum(['local-only', 'pending', 'syncing', 'applied', 'failed'])
+export const profileStatusSchema = z.enum(['local-only', 'pending', 'applied', 'failed'])
 export type ProfileStatus = z.infer<typeof profileStatusSchema>
 
 export const profileValueSchema = z
@@ -666,6 +806,17 @@ export const IpcChannel = {
   profileRestore: 'profile:restore',
   profileBackupSettings: 'profile:backup-settings',
   profileChangedEvent: 'events:profile-changed',
+  catalogSnapshot: 'catalog:snapshot',
+  catalogCreateGroup: 'catalog:create-group',
+  catalogUpdateGroup: 'catalog:update-group',
+  catalogDeleteGroup: 'catalog:delete-group',
+  catalogReorderGroups: 'catalog:reorder-groups',
+  catalogSetGroupCollapsed: 'catalog:set-group-collapsed',
+  catalogSetDeviceName: 'catalog:set-device-name',
+  catalogMoveDevice: 'catalog:move-device',
+  catalogReorderDevices: 'catalog:reorder-devices',
+  catalogUpdateSearch: 'catalog:update-search',
+  catalogChangedEvent: 'events:catalog-changed',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

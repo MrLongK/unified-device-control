@@ -13,6 +13,7 @@ import { SectionCard } from '../components/app/section-card'
 import { Badge, StatusDot } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { DEVICE_CONNECTION_META, DEVICE_KIND_LABEL, formatLastSeen } from '../lib/hub-view'
+import { customNameFor, displayNameFor, groupNameFor } from '../lib/device-catalog'
 import { useHubStore } from '../state/hub-store'
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
@@ -26,6 +27,7 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
 
 const RS7_MODEL_ID = 'atk.aero-rs7-rgb'
 const RS7_DEVICE_KEY = 'hid:373b:1044:atk-rs7-rgb'
+// 四档 1000/2000/4000/8000 均经真机 E4 验证（见证据 §7.2.1）
 const RATE_OPTIONS = [1000, 2000, 4000, 8000] as const
 
 type RatePhase = 'idle' | 'reading' | 'applying' | 'ready' | 'verified' | 'pending' | 'failed'
@@ -84,8 +86,16 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
         setMessage(syncResult.message)
         setDetail(syncResult.result?.message ?? null)
       } else if (!connected) {
-        setPhase(local.value !== null ? 'pending' : 'idle')
-        setMessage(local.value !== null ? '已保存，等待设备连接' : '设备未连接')
+        if (local.sync === 'pending') {
+          setPhase('pending')
+          setMessage('等待设备连接')
+        } else if (local.sync === 'failed') {
+          setPhase('failed')
+          setMessage('同步失败')
+        } else {
+          setPhase('idle')
+          setMessage('未连接')
+        }
       } else {
         setPhase('ready')
         setMessage('读取成功')
@@ -247,15 +257,15 @@ function KeyboardLightingSection({ item }: { item: DeviceShowcaseItem }): React.
     : null
 
   return (
-    <SectionCard title="灯光" action={<Badge tone="outline">只读</Badge>}>
+    <SectionCard title="灯光（原始值）" action={<Badge tone="outline">只读</Badge>}>
       {state ? (
         <dl className="divide-y divide-line/70">
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">模式</dt>
+            <dt className="text-caption text-ink-3">模式（原始值）</dt>
             <dd className="tabular text-caption text-ink">{state.effect}</dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">速度</dt>
+            <dt className="text-caption text-ink-3">速度（原始值）</dt>
             <dd className="tabular text-caption text-ink">{state.speed}</dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
@@ -266,7 +276,7 @@ function KeyboardLightingSection({ item }: { item: DeviceShowcaseItem }): React.
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">亮度</dt>
+            <dt className="text-caption text-ink-3">亮度（原始值）</dt>
             <dd className="tabular text-caption text-ink">{state.brightness}</dd>
           </div>
         </dl>
@@ -298,9 +308,11 @@ export function DeviceDetailPage({
   itemKey: string | null
   onNavigate: (route: RouteId) => void
 }): React.JSX.Element {
-  const { hubs, showcase, loading, error, busyHubId, openHub, openHubExternal } = useHubStore()
+  const { hubs, showcase, catalog, loading, error, busyHubId, openHub, openHubExternal } = useHubStore()
   const devices = showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard')
   const item = (itemKey ? devices.find((candidate) => candidate.key === itemKey) : undefined) ?? devices[0] ?? null
+  const customName = customNameFor(catalog, item?.modelId)
+  const displayName = item ? displayNameFor(catalog, item.modelId, item.displayName) : ''
   const conflict = DEVICE_CONNECTION_META[item?.connection ?? 'disconnected']
   const hub = item?.hubId ? hubs.find((candidate) => candidate.id === item.hubId) ?? null : null
   const support = item?.modelId ? hub?.models.find((model) => model.modelId === item.modelId) ?? null : null
@@ -315,18 +327,10 @@ export function DeviceDetailPage({
     <PageShell
       title="设备详情"
       actions={
-        <>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate('devices')}>
-            <ArrowLeft className="size-3.5" aria-hidden />
-            返回
-          </Button>
-          {item?.hubId && (
-            <Button type="button" size="sm" variant="primary" disabled={busy} onClick={openHubForItem}>
-              <ExternalLink className="size-3.5" aria-hidden />
-              {busy ? '打开中…' : '打开原厂 Hub'}
-            </Button>
-          )}
-        </>
+        <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate('devices')}>
+          <ArrowLeft className="size-3.5" aria-hidden />
+          返回
+        </Button>
       }
     >
       {error && (
@@ -350,7 +354,7 @@ export function DeviceDetailPage({
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
           <div className="space-y-5">
             <SectionCard
-              title={item.displayName}
+              title={displayName}
               action={<Badge tone="outline">{DEVICE_KIND_LABEL[item.kind]}</Badge>}
             >
               <div className="flex items-start justify-between gap-3">
@@ -385,7 +389,8 @@ export function DeviceDetailPage({
             {item.modelId === RS7_MODEL_ID && <KeyboardLightingSection item={item} />}
             <SectionCard title="设备信息">
               <dl className="divide-y divide-line/70">
-                <InfoRow label="型号">{item.displayName}</InfoRow>
+                <InfoRow label="名称">{displayName}</InfoRow>
+                {customName && <InfoRow label="官方名称">{item.displayName}</InfoRow>}
                 <InfoRow label="品牌">{item.brand}</InfoRow>
                 <InfoRow label="类型">{DEVICE_KIND_LABEL[item.kind]}</InfoRow>
                 <InfoRow label="状态">
@@ -395,6 +400,7 @@ export function DeviceDetailPage({
                   </span>
                 </InfoRow>
                 <InfoRow label="连接方式">{support?.connection ?? '—'}</InfoRow>
+                <InfoRow label="分组">{groupNameFor(catalog, item.modelId)}</InfoRow>
                 <InfoRow label="原厂 Hub">{item.hubName ?? '未登记'}</InfoRow>
                 {item.lastSeenAt && <InfoRow label="上次发现">{formatLastSeen(item.lastSeenAt)}</InfoRow>}
               </dl>

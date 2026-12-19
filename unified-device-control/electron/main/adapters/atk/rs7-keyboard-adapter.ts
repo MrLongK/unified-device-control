@@ -29,6 +29,7 @@ export const ATK_RS7_CAPABILITIES: Capability[] = [
     kind: 'numeric',
     access: 'read-write',
     unit: 'hz',
+    // 四档 1000/2000/4000/8000 均经真机 E4 验证（见证据 §7.2.1）
     options: [...RS7_REPORT_RATES],
     verified: true,
   },

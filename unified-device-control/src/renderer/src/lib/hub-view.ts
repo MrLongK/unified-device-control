@@ -48,8 +48,8 @@ export const IDENTITY_STATUS_LABEL: Record<IdentityResult['status'], { label: st
 }
 
 export const SUPPORT_LEVEL_LABEL: Record<HubModelSupport['level'], { label: string; tone: HubTone }> = {
-  'webhid-filter-present': { label: '兼容', tone: 'accent' },
-  unconfirmed: { label: '未确认', tone: 'warning' },
+  'webhid-filter-present': { label: '支持已登记', tone: 'accent' },
+  unconfirmed: { label: '支持未确认', tone: 'warning' },
 }
 
 export const EMBED_STATE_LABEL: Record<HubEntry['embed']['state'], { label: string; tone: HubTone }> = {

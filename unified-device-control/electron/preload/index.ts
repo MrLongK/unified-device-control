@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
+  catalogChangedEventSchema,
   deviceChangedEventSchema,
   hidChangedEventSchema,
   profileChangedEventSchema,
@@ -20,6 +21,16 @@ import type {
   DeviceShowcaseItem,
   HubEntry,
   HubViewState,
+  CatalogActionResult,
+  CatalogChangedEvent,
+  CatalogCollapseInput,
+  CatalogCreateGroupInput,
+  CatalogMoveDeviceInput,
+  CatalogReorderDevicesInput,
+  CatalogSearchSettingsInput,
+  CatalogSetDeviceNameInput,
+  CatalogSnapshot,
+  CatalogUpdateGroupInput,
   IdentityResult,
   KeyboardLightingState,
   MockScenario,
@@ -102,6 +113,36 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.keyboardRateWrite, input) as Promise<WriteAndVerifyResult>,
   readKeyboardLighting: (deviceKey: string): Promise<KeyboardLightingState> =>
     ipcRenderer.invoke(IpcChannel.keyboardLightingRead, { deviceKey }) as Promise<KeyboardLightingState>,
+  getCatalogSnapshot: (): Promise<CatalogSnapshot> =>
+    ipcRenderer.invoke(IpcChannel.catalogSnapshot) as Promise<CatalogSnapshot>,
+  createCatalogGroup: (input: CatalogCreateGroupInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogCreateGroup, input) as Promise<CatalogActionResult>,
+  updateCatalogGroup: (input: CatalogUpdateGroupInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogUpdateGroup, input) as Promise<CatalogActionResult>,
+  deleteCatalogGroup: (id: string): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogDeleteGroup, { id }) as Promise<CatalogActionResult>,
+  reorderCatalogGroups: (ids: string[]): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogReorderGroups, { ids }) as Promise<CatalogActionResult>,
+  setCatalogGroupCollapsed: (input: CatalogCollapseInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogSetGroupCollapsed, input) as Promise<CatalogActionResult>,
+  setCatalogDeviceName: (input: CatalogSetDeviceNameInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogSetDeviceName, input) as Promise<CatalogActionResult>,
+  moveCatalogDevice: (input: CatalogMoveDeviceInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogMoveDevice, input) as Promise<CatalogActionResult>,
+  reorderCatalogDevices: (input: CatalogReorderDevicesInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogReorderDevices, input) as Promise<CatalogActionResult>,
+  updateCatalogSearch: (patch: CatalogSearchSettingsInput): Promise<CatalogActionResult> =>
+    ipcRenderer.invoke(IpcChannel.catalogUpdateSearch, patch) as Promise<CatalogActionResult>,
+  onCatalogChanged: (listener: (event: CatalogChangedEvent) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const parsed = catalogChangedEventSchema.safeParse(payload)
+      if (parsed.success) listener(parsed.data)
+    }
+    ipcRenderer.on(IpcChannel.catalogChangedEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.catalogChangedEvent, handler)
+    }
+  },
   getProfilesSnapshot: (): Promise<ProfilesSnapshot> =>
     ipcRenderer.invoke(IpcChannel.profileSnapshot) as Promise<ProfilesSnapshot>,
   setProfileValue: (input: ProfileSetValueInput): Promise<ProfileActionResult> =>

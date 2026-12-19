@@ -247,6 +247,7 @@ export class KeyboardControlService {
       if (input.capabilityId !== KEYBOARD_RATE_CAPABILITY_ID) {
         return rejected('WRITE_REJECTED', `键盘控制只接受能力 ${KEYBOARD_RATE_CAPABILITY_ID}`)
       }
+      // 四档 1000/2000/4000/8000 均经真机 E4 验证后开放写入（证据 §7.2.1）
       if (typeof requested !== 'number' || !(RS7_REPORT_RATES as readonly number[]).includes(requested)) {
         return rejected(
           'WRITE_REJECTED',

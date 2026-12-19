@@ -7,6 +7,8 @@ allowBuilds:
   electron: true
   esbuild: true
   node-hid: true
+  # electron-winstaller 仅 Squirrel.Windows 需要；本项目使用 NSIS，明确跳过其构建脚本
+  electron-winstaller: false
 
 minimumReleaseAgeExclude:
   - framer-motion@15.0.3

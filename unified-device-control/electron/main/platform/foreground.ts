@@ -83,6 +83,88 @@ export function normalizeForegroundApp(raw: unknown): ForegroundApp | null {
   }
 }
 
+/* ---------------- 前台过滤：自身窗口 / 桌面 shell（classifyForeground） ---------------- */
+
+export type ForegroundKind = 'self' | 'desktop' | 'app'
+
+/** 自身进程识别参数：调用方传 { execPath: process.execPath }；processNames 缺省用 DEFAULT_SELF_PROCESS_NAMES。 */
+export interface OwnProcessIdentity {
+  execPath?: string | null
+  processNames?: readonly string[]
+}
+
+/** 默认视为 KM Hub 自身的进程名（小写、不带 .exe；含开发模式 electron 与打包后的 KM Hub）。 */
+export const DEFAULT_SELF_PROCESS_NAMES: readonly string[] = ['electron', 'km hub', 'kmhub', 'km-hub']
+
+/** explorer.exe 中代表桌面/任务栏的窗口类（小写）；其余类（如 CabinetWClass/ExploreWClass）仍算应用。 */
+export const DESKTOP_EXPLORER_CLASSES: readonly string[] = [
+  'progman',
+  'workerw',
+  'shell_traywnd',
+  'shell_secondarytraywnd',
+]
+
+/** 桌面 shell / 锁屏 / 输入法宿主等系统界面进程（小写、不带 .exe）：视为桌面，不触发应用切换。 */
+export const DESKTOP_SHELL_PROCESS_NAMES: readonly string[] = [
+  'shellexperiencehost',
+  'searchhost',
+  'startmenuexperiencehost',
+  'lockapp',
+  'textinputhost',
+]
+
+/** 进程名归一化：去引号/路径，小写，去 .exe，去首尾空白。 */
+export function normalizeProcessName(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim().replace(/^"|"$/g, '')
+  if (trimmed.length === 0) return ''
+  const base = trimmed.split(/[\\/]/).pop() ?? trimmed
+  return base.toLowerCase().replace(/\.exe$/i, '').trim()
+}
+
+/** 可执行文件路径归一化：去引号、去空白、反斜杠转正斜杠、小写；空返回 null。 */
+export function normalizeExecutablePath(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+/**
+ * 前台窗口分类（纯函数）：
+ * - 'self'：KM Hub 自身窗口（可执行文件等于 own.execPath，或进程名为 electron / KM Hub 等）；
+ * - 'desktop'：桌面/任务栏/开始菜单/搜索/锁屏/输入法宿主，或没有前台窗口（app 为 null）；
+ * - 'app'：其余应用（含 explorer 的文件资源管理器窗口 CabinetWClass/ExploreWClass）。
+ */
+export function classifyForeground(
+  app: ForegroundApp | null | undefined,
+  own: OwnProcessIdentity = {},
+): ForegroundKind {
+  if (!app) return 'desktop'
+  const exe = normalizeExecutablePath(app.executablePath)
+  const processName = normalizeProcessName(app.processName) || normalizeProcessName(exe ?? '')
+  const className = (app.className ?? '').trim().toLowerCase()
+  if (processName.length === 0 && exe === null) return 'app'
+
+  // 1) 自身窗口：进程名或可执行文件路径命中自身
+  const selfNames = new Set(
+    (own.processNames ?? DEFAULT_SELF_PROCESS_NAMES)
+      .map((name) => normalizeProcessName(name))
+      .filter((name) => name.length > 0),
+  )
+  if (processName.length > 0 && selfNames.has(processName)) return 'self'
+  const ownExe = normalizeExecutablePath(own.execPath)
+  if (ownExe !== null && exe !== null && exe === ownExe) return 'self'
+
+  // 2) 桌面 / 系统 shell
+  if (processName.length > 0 && DESKTOP_SHELL_PROCESS_NAMES.includes(processName)) return 'desktop'
+  if (processName === 'explorer') {
+    return DESKTOP_EXPLORER_CLASSES.includes(className) ? 'desktop' : 'app'
+  }
+
+  // 3) 其余应用
+  return 'app'
+}
+
 /** 解析检测脚本 stdout：单行 JSON 或 `null`；容忍前后空行/控制台噪声（取最后一行 JSON）。 */
 export function parseForegroundJson(stdout: string): ForegroundApp | null {
   const text = stdout.replace(/^\uFEFF/, '').trim()

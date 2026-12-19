@@ -239,7 +239,7 @@ describe('C1 ProfileService（伪键盘/伪身份，不触达真实设备）', (
     expect(rejected.ok).toBe(false)
     expect(rejected.message).toBe('设备型号不匹配，未导入')
 
-    // 继续写入 4000，然后恢复较早备份（值为 2000），应自动回写设备 2000
+    // 继续写入 4000（产生新备份），然后恢复较早备份（值为 2000），应自动回写设备 2000
     await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 4000 })
     const beforeRestore = await service.snapshot()
     const oldest = beforeRestore.backups[beforeRestore.backups.length - 1]
@@ -251,6 +251,55 @@ describe('C1 ProfileService（伪键盘/伪身份，不触达真实设备）', (
     expect(activeProfile(restored.snapshot).status).toBe('applied')
     expect(keyboard.value).toBe(2000)
     expect(restored.snapshot.backups.length).toBeGreaterThan(beforeRestore.backups.length)
+  })
+
+  it('P1 回归：保留份数已满时恢复最旧备份成功（先读入内存再创建恢复前备份）', async () => {
+    const keyboard = new FakeKeyboard()
+    const { service } = createService(keyboard, true)
+    await service.updateBackupSettings({ retain: 2, periodic: false })
+    await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+    await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 1000 })
+    const full = await service.snapshot()
+    expect(full.backups).toHaveLength(2)
+    const oldest = full.backups[1]
+    expect(oldest).toBeDefined()
+    const restored = await service.restore(oldest?.id ?? '')
+    expect(restored.ok).toBe(true)
+    expect(restored.message).toBe('已恢复备份并应用到设备')
+    // 最旧备份内容是首次写入 2000 后的状态；恢复前备份的裁剪可能删除目标文件，但内存快照可用
+    expect(activeProfile(restored.snapshot).value?.value).toBe(2000)
+    expect(keyboard.value).toBe(2000)
+    expect(restored.snapshot.backups).toHaveLength(2)
+  })
+
+  it('P1 回归：retain=1 且列表满时恢复唯一备份成功', async () => {
+    const keyboard = new FakeKeyboard()
+    const { service } = createService(keyboard, true)
+    await service.updateBackupSettings({ retain: 1, periodic: false })
+    await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+    await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 1000 })
+    const full = await service.snapshot()
+    expect(full.backups).toHaveLength(1)
+    const only = full.backups[0]
+    expect(only).toBeDefined()
+    const restored = await service.restore(only?.id ?? '')
+    expect(restored.ok).toBe(true)
+    expect(restored.message).toBe('已恢复备份并应用到设备')
+    expect(activeProfile(restored.snapshot).value?.value).toBe(1000)
+    expect(keyboard.value).toBe(1000)
+    expect(restored.snapshot.backups).toHaveLength(1)
+  })
+
+  it('P1 回归：目标备份不存在时提示且不创建/不删除任何备份', async () => {
+    const keyboard = new FakeKeyboard()
+    const { service } = createService(keyboard, true)
+    await service.setValue({ deviceKey: RS7_KEY, capabilityId: 'keyboard.polling_rate', value: 2000 })
+    const before = await service.snapshot()
+    const failed = await service.restore('backup-missing.json')
+    expect(failed.ok).toBe(false)
+    expect(failed.message).toBe('备份不存在')
+    expect(failed.snapshot.backups.map((item) => item.id)).toEqual(before.backups.map((item) => item.id))
+    expect(activeProfile(failed.snapshot).value?.value).toBe(2000)
   })
 
   it('备份设置可更新；定期备份只在有变化时生成', async () => {

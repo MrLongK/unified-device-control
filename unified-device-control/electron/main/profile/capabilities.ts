@@ -12,6 +12,7 @@ export interface VerifiedCapabilityDef {
 
 export const VERIFIED_CAPABILITIES: Record<string, VerifiedCapabilityDef[]> = {
   'atk.aero-rs7-rgb': [
+    // 四档均经真机 E4 验证（1000/2000：2026-12-19 本产品；4000/8000：2026-12-19 补充验证，见证据 §7.2.1）
     { id: 'keyboard.polling_rate', label: '回报率', kind: 'numeric', options: [1000, 2000, 4000, 8000], unit: 'hz' },
   ],
 }

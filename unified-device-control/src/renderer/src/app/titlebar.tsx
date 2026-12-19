@@ -2,6 +2,7 @@ import { AlertTriangle, ExternalLink, Keyboard, Minus, Mouse, Moon, RefreshCw, S
 import { useTheme } from '../design-system/theme'
 import { useHubStore } from '../state/hub-store'
 import { DEVICE_CONNECTION_META, HUB_PHASE_META, hubDisplayName } from '../lib/hub-view'
+import { displayNameFor } from '../lib/device-catalog'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
 
@@ -13,6 +14,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
     hubs,
     hubState,
     showcase,
+    catalog,
     activeDeviceKey,
     busyHubId,
     openHub,
@@ -22,6 +24,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
 
   const activeDevice = showcase.find((item) => item.key === activeDeviceKey) ?? showcase[0] ?? null
   const activeConnection = activeDevice ? DEVICE_CONNECTION_META[activeDevice.connection] : null
+  const activeName = activeDevice ? displayNameFor(catalog, activeDevice.modelId, activeDevice.displayName) : ''
   const targetHub =
     hubs.find((hub) => hub.id === (activeDevice?.hubId ?? hubState?.hubId)) ??
     hubs.find((hub) => hub.embed.state === 'verified') ??
@@ -82,7 +85,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
         {activeDevice && activeConnection && (
           <div
             className="hidden min-w-0 items-center gap-2 md:flex"
-            title={activeDevice.brand + ' ' + activeDevice.displayName}
+            title={activeName}
           >
             {activeDevice.kind === 'keyboard' ? (
               <Keyboard className="size-3.5 shrink-0 text-ink-3" strokeWidth={1.8} />
@@ -90,7 +93,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
               <Mouse className="size-3.5 shrink-0 text-ink-3" strokeWidth={1.8} />
             )}
             <span className="max-w-[150px] truncate text-caption font-medium text-ink-2">
-              {activeDevice.displayName}
+              {activeName}
             </span>
             <span className="flex shrink-0 items-center gap-1 text-[10px] text-ink-3">
               <StatusDot tone={activeConnection.tone} />

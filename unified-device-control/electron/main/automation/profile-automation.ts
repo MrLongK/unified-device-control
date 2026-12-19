@@ -41,7 +41,8 @@ export const MAX_APP_LINKS_PER_DEVICE = 64
 export const MAX_LABEL_LENGTH = 48
 
 export const DEFAULT_AUTOMATION_CONFIG: AutomationConfig = {
-  enabled: false,
+  // 自动化默认开启：未配置任何关联/桌面默认前不轮询、不切换；用户可随时关闭。
+  enabled: true,
   exitBehavior: DEFAULT_EXIT_BEHAVIOR,
   devices: {},
 }
@@ -73,6 +74,7 @@ export function normalizeAutomationConfig(input: unknown): AutomationConfig {
   const devicesRaw = record.devices
   if (devicesRaw !== null && typeof devicesRaw === 'object' && !Array.isArray(devicesRaw)) {
     for (const [deviceKey, rawDevice] of Object.entries(devicesRaw as Record<string, unknown>)) {
+      if (deviceKey === '__proto__' || deviceKey === 'constructor' || deviceKey === 'prototype') continue
       if (deviceKey.trim().length === 0 || rawDevice === null || typeof rawDevice !== 'object') continue
       const deviceRecord = rawDevice as Record<string, unknown>
       const desktopRaw = typeof deviceRecord.desktopProfileId === 'string' ? deviceRecord.desktopProfileId.trim() : ''
@@ -204,6 +206,8 @@ export interface AutomationDecision {
   appLinkId: string | null
   switches: ProfileSwitch[]
   skipped: AutomationSkip[]
+  /** 控制器附加：本次观察前的前台分类（self 表示已跳过；desktop 已映射为 null）。 */
+  filtered?: 'self' | 'desktop' | 'app'
 }
 
 export interface ManualSwitchResult {

@@ -69,13 +69,15 @@ describe('自动切换：归一化与匹配', () => {
         bad: 1,
       },
     })
-    expect(cfg.enabled).toBe(false)
+    // 非法 enabled 回退到默认值（当前默认 true；未配置关联/桌面默认前不轮询、不切换）
+    expect(cfg.enabled).toBe(true)
     expect(cfg.exitBehavior).toBe('desktop')
     expect(cfg.devices[D]?.appLinks).toHaveLength(2)
     expect(cfg.devices[D]?.appLinks[0]).toEqual({ id: 'link-1', processName: 'edge', profileId: 'p-work' })
     expect(cfg.devices[D]?.appLinks[1]).toMatchObject({ processName: 'edge', executablePath: 'c:/edge/edge.exe', profileId: 'p-gaming', label: 'Edge' })
     expect(cfg.devices.bad).toBeUndefined()
-    expect(DEFAULT_AUTOMATION_CONFIG).toMatchObject({ enabled: false, exitBehavior: 'desktop', devices: {} })
+    // 默认开启自动切换，但未配置任何设备/关联前不会轮询或切换
+    expect(DEFAULT_AUTOMATION_CONFIG).toMatchObject({ enabled: true, exitBehavior: 'desktop', devices: {} })
   })
 
   it('匹配：优先完整路径；路径不匹配的同名进程不误命中；无路径规则按进程名', () => {

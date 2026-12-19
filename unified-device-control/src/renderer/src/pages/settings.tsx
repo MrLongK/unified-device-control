@@ -1,12 +1,25 @@
+import { Switch } from '../components/ui/switch'
 import { Badge } from '../components/ui/badge'
 import { Segmented, SegmentedItem, Tabs } from '../components/ui/tabs'
 import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
 import { ParameterRow } from '../components/app/parameter-row'
 import { useTheme, type ThemeMode } from '../design-system/theme'
+import { useHubStore } from '../state/hub-store'
 
 export function SettingsPage(): React.JSX.Element {
   const { mode, setMode } = useTheme()
+  const { catalog, applyCatalog } = useHubStore()
+
+  const updateSearch = async (patch: { autoExpand?: boolean; autoOpen?: boolean }): Promise<void> => {
+    try {
+      const result = await window.deviceAPI.updateCatalogSearch(patch)
+      applyCatalog(result.snapshot)
+    } catch {
+      // 保存失败时保持原开关状态
+    }
+  }
+
   return (
     <PageShell title="设置">
       <div className="grid grid-cols-12 gap-5">
@@ -25,6 +38,31 @@ export function SettingsPage(): React.JSX.Element {
               }
             />
             <ParameterRow label="语言" control={<Badge tone="neutral">简体中文</Badge>} />
+          </SectionCard>
+
+          <SectionCard title="设备">
+            <ParameterRow
+              label="搜索时展开分组"
+              control={
+                <Switch
+                  checked={catalog?.search.autoExpand ?? true}
+                  onCheckedChange={(checked) => {
+                    void updateSearch({ autoExpand: checked })
+                  }}
+                />
+              }
+            />
+            <ParameterRow
+              label="搜索时打开设备页"
+              control={
+                <Switch
+                  checked={catalog?.search.autoOpen ?? false}
+                  onCheckedChange={(checked) => {
+                    void updateSearch({ autoOpen: checked })
+                  }}
+                />
+              }
+            />
           </SectionCard>
 
           <SectionCard title="启动与行为">

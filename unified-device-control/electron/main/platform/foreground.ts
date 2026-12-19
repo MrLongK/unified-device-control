@@ -148,7 +148,7 @@ function defaultRunner(command: string, args: string[], options: { timeoutMs: nu
       { timeout: options.timeoutMs, windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 },
       (error, stdout, stderr) => {
         if (error) {
-          reject(error instanceof Error ? error : new Error(String(error)))
+          reject(error instanceof Error ? error : new Error('PowerShell 前台检测调用失败'))
           return
         }
         resolve({ stdout, stderr })

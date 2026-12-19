@@ -2,7 +2,7 @@
 
 > 产品名：**KM Hub**（KeyMouse Hub）· 工程目录：`unified-device-control`
 
-跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」进行中：S7-B 验证与 S7-C 界面接入已完成**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)）。S6 协议研究已冻结保留。
+跨品牌键盘/鼠标统一控制平台（Windows 10/11 x64 优先）。当前进度：**S0–S5 已完成；路线 A「统一入口 + 原厂 Hub」S7-A~E 全部完成**（见 [docs/ROUTE-A.md](docs/ROUTE-A.md)、[docs/S7-B 验证报告](docs/S7-HUB-VERIFY.md)、[docs/S7-C 界面验收](docs/S7-C-UI.md)、[docs/S7-D 注册表契约](docs/S7-D-REGISTRY.md)、[docs/S7-E 回归验收](docs/S7-E-REGRESSION.md)）。S6 协议研究已冻结保留。
 
 ## 页面
 
@@ -25,7 +25,7 @@ src/renderer/src/
   state/              DeviceStore（S6 冻结 Mock）+ HubStore（真实 Hub 状态广播）
   data/               S6 冻结演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
+docs/                 STATUS / ROUTE-A / S7-HUB-VERIFY / S7-C-UI / S7-D-REGISTRY / S7-E-REGRESSION / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
 ```
 
 ## 命令
@@ -86,4 +86,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | S4 真实 HID 只读发现 | 完成（23 接口 → 6 设备，4s 轮询差集） |
 | S5 型号身份与能力注册 | 完成（3 条规则 / 6 设备解析 / 选择持久化，全部只读） |
 | S6 真实设备协议研究 | **暂停主线**（保留代码/测试/证据，`writeAllowed=false` 不变；见 `docs/s6-evidence/FROZEN.md`） |
-| S7 统一入口 + 原厂 Hub | 进行中（S7-B 验证完成：`embed.state=verified`，见 `docs/S7-HUB-VERIFY.md`；S7-C 界面接入完成，见 `docs/S7-C-UI.md`；待 S7-D 契约补全 / S7-E 回归） |
+| S7 统一入口 + 原厂 Hub | 完成（S7-A 冻结 / S7-B 验证 `embed.state=verified` / S7-C 界面接入 / S7-D 注册表与契约 / S7-E 回归验收；文档见 `docs/S7-*.md`） |

@@ -2,10 +2,10 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| 当前阶段 | **S7-C（P2）界面接入完成** · 路线 A「统一入口 + 原厂 Hub」；S0–S5 保留，S6 冻结保留 |
+| 当前阶段 | **S7-E（P4）回归验收完成 · 路线 A S7-A~E 全部完成**；S0–S5 保留，S6 冻结保留 |
 | 更新时间 | 2026-12-19 |
-| 阶段结论 | 首页/设备库/官方 Hub 已切换为真实 HID 只读设备、型号兼容性与原厂 Hub 注册表（`embed.state=verified`）；`pnpm hub:open-smoke` 经 preload→IPC→HubController 打开并关闭 ATK HUB（loading→ready→idle）；1440×900 浅/深 6 张截图复核；`pnpm test` 58/58。真实控制交互、HID 报文级写入与本地服务依赖仍未验证 |
-| 下一阶段 | 待进入后续：S7-D 注册表契约补全（P3）与 S7-E 回归验收（P4） |
+| 阶段结论 | 回归通过：只读发现 23 接口/6 设备、身份 3 identified + 3 unknown 且全部 `writeAllowed=false`；Hub 注册表/契约、来源+VID 权限策略、外部回退与 `hub:open-smoke`（loading→ready→idle）均通过；11 文件 / **67** 项测试、typecheck/lint/build/smoke 通过；全 7 页浅/深 14 张 1440×900 截图复核。Z1/Horizon 支持、本地服务控制依赖与 HID 报文级写入仍未确认 |
+| 下一阶段 | 待负责人验收与后续规划（路线 C 仅作为可选评估；S6 冻结保留，不主动扩展） |
 
 ## 各阶段实测结果
 
@@ -168,3 +168,22 @@
 | 自动化 | `typecheck` / `lint` / `build` / `smoke` 通过；`pnpm test` **58/58**（9 文件；新增 hub-contracts 5 + hub-view 4；旧 mock.test 移除 2 项废弃断言） |
 | 边界 | KM Hub 自身 HID 写入 0；`writeAllowed=false` 与 S6 冻结未改；官方页面自动 open 设备与 HID 报文级未抓包的限定同 S7-B；Z1 与本地服务控制依赖仍未确认 |
 | 下一步 | 待进入 S7-D（P3）注册表契约补全 / S7-E（P4）回归验收 |
+
+## S7-D 注册表与契约（P3，2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 交付 | `registry.ts` 增加 `models[].connection`（证据驱动：RS7 USB 有线 / Z1 2.4G 经 8K 接收器 0x101B / Horizon 待确认（官方前端登记 wired1K））；新增纯策略模块 `electron/main/hub/policy.ts` 并被 `session.ts` 复用与重导出；`hubModelSupportSchema` 增 `connection` 必填；`docs/S7-D-REGISTRY.md` |
+| 测试 | 新增 `tests/hub-policy.test.ts`（5 项：来源/VID 白名单、Hub URL 精确 HTTPS、origin、外部 URL 仅 http/https、HID 白名单选取）、`tests/hub-controller.test.ts`（3 项：fallback-only 回退、浏览器失败、空白名单拒绝内嵌）、`hub-contracts` 增注册表完整性项（6 项）；`pnpm test` **67/67**、11 文件 |
+| 边界 | 仍未确认项与 P2 相同；`writeAllowed=false` 与 S6 冻结未改 |
+
+## S7-E 回归验收（P4，2026-12-19）
+
+| 项 | 结果 |
+| --- | --- |
+| 发现 / 身份 | `pnpm hid:discover`：readOnly、23 接口、6 设备；`pnpm identity:map`：3 identified + 3 unknown，全部只读、`writeAllowed=false` |
+| Hub 入口 | `pnpm hub:open-smoke`：`ok=true`、`hubId=atk-hub`、`embedState=verified`、`url=https://hub.atk.pro/`、transitions `loading → ready → idle` |
+| 权限 / 回退 | 策略纯函数 5 项 + controller 3 项测试通过；外部仅 http/https；独立内存 Session 分区 `hub-atk`；无 preload/Node/私有 IPC |
+| 截图 | 7 页 × 浅/深 × 1440×900 = 14 张（`tools/s7-e-shots`，本地）；修复设置页“当前阶段 S5”过期文案后重截；全部非空并抽查 |
+| 门禁 | typecheck / lint / build / smoke 通过；`pnpm test` **67/67**；`docs/S7-E-REGRESSION.md` |
+| 仍未确认 | 烈空 Z1 8K 接收器支持、Horizon 类别/能力、本地服务对控制交互的依赖、真实控制交互与 HID 报文级写入（官方页面自动 open 设备）；均不宣称支持 |

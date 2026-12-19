@@ -5,6 +5,7 @@ import { Button } from '../ui/button'
 import { IconButton } from '../ui/icon-button'
 import { DEVICE_CONNECTION_META, DEVICE_KIND_LABEL, formatLastSeen } from '../../lib/hub-view'
 import { cn } from '../../lib/utils'
+import { useI18n } from '../../i18n'
 
 export function DeviceBrandLogo({
   asset,
@@ -13,10 +14,12 @@ export function DeviceBrandLogo({
   asset: DeviceShowcaseItem['brandLogo']
   brand: string
 }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div
       data-testid="device-brand-logo"
-      title={brand + ' 官方品牌 Logo'}
+      title={t('devices.card.officialLogoTitle', { brand })}
+      data-official-logo-alt={brand + ' Logo'}
       className="flex h-[34px] min-w-[72px] max-w-[132px] items-center justify-center rounded-[10px] border border-line/70 bg-white px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]"
     >
       {asset.status === 'loaded' && asset.dataUrl ? (
@@ -34,13 +37,14 @@ export function DeviceBrandLogo({
 }
 
 export function DeviceProductPlaceholder({ kind }: { kind: DeviceShowcaseItem['kind'] }): React.JSX.Element {
+  const { t } = useI18n()
   const Icon = kind === 'mouse' ? Mouse : Keyboard
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#8A919B]">
       <Icon className="size-12" strokeWidth={1.25} aria-hidden />
       <span className="flex items-center gap-1 text-[11px]">
         <ImageOff className="size-3.5" aria-hidden />
-        产品图暂不可用
+        {t('devices.card.productImageUnavailable')}
       </span>
     </div>
   )
@@ -55,6 +59,7 @@ export function DeviceProductVisual({
   className?: string
   imageClassName?: string
 }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div
       className={cn(
@@ -65,7 +70,7 @@ export function DeviceProductVisual({
       {item.productImage.status === 'loaded' && item.productImage.dataUrl ? (
         <img
           src={item.productImage.dataUrl}
-          alt={item.displayName + ' 产品图'}
+          alt={t('devices.card.productImageAlt', { name: item.displayName })}
           className={cn(
             'max-h-full max-w-full object-contain drop-shadow-[0_18px_26px_rgba(24,30,46,0.22)]',
             imageClassName,
@@ -100,7 +105,9 @@ export function DeviceCard({
   onRename?: () => void
   onMove?: () => void
 }): React.JSX.Element {
+  const { t, formatDate } = useI18n()
   const connection = DEVICE_CONNECTION_META[item.connection]
+  const connectionLabel = t(connection.labelKey)
   const name = displayName ?? item.displayName
   const official = officialName ?? item.displayName
   return (
@@ -110,7 +117,7 @@ export function DeviceCard({
       data-testid="home-device-card"
       data-device-kind={item.kind}
       data-device-name={name}
-      aria-label={'查看 ' + name + ' 详情（' + connection.label + '）'}
+      aria-label={t('devices.card.viewDetails', { name, status: connectionLabel })}
       onClick={onOpenCard}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -126,8 +133,8 @@ export function DeviceCard({
       <div className="flex items-center justify-between gap-3 px-5 pt-5">
         <DeviceBrandLogo asset={item.brandLogo} brand={item.brand} />
         <div className="flex items-center gap-1.5">
-          <Badge tone="outline">{DEVICE_KIND_LABEL[item.kind]}</Badge>
-          <span title="拖动可移动分组或调整顺序" aria-hidden>
+          <Badge tone="outline">{t(DEVICE_KIND_LABEL[item.kind])}</Badge>
+          <span title={t('devices.card.dragHint')} aria-hidden>
             <GripVertical className="size-3.5 cursor-grab text-ink-3" />
           </span>
         </div>
@@ -144,23 +151,23 @@ export function DeviceCard({
         {official !== name && (
           <p className="mt-0.5 truncate text-[11px] text-ink-3">{official}</p>
         )}
-        <div className="mt-1.5 flex min-h-[20px] items-center gap-2" title={connection.hint}>
+        <div className="mt-1.5 flex min-h-[20px] items-center gap-2" title={t(connection.hintKey)}>
           <StatusDot tone={connection.tone} />
-          <span className="text-caption text-ink-2">{connection.label}</span>
+          <span className="text-caption text-ink-2">{connectionLabel}</span>
           {item.connection === 'sleeping' && item.lastSeenAt && (
             <span className="ml-auto truncate text-[11px] text-ink-3">
-              上次发现 {formatLastSeen(item.lastSeenAt)}
+              {t('devices.card.lastSeen', { time: formatLastSeen(item.lastSeenAt, formatDate) })}
             </span>
           )}
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-2 border-t border-line/70 pt-3">
-          <span className="min-w-0 truncate text-[11px] text-ink-3">{item.hubName ?? '未登记原厂 Hub'}</span>
+          <span className="min-w-0 truncate text-[11px] text-ink-3">{item.hubName ?? t('devices.card.unregisteredHub')}</span>
           <div className="flex shrink-0 items-center gap-0.5">
             {onRename && (
               <IconButton
-                aria-label="重命名设备"
-                title="重命名设备"
+                aria-label={t('devices.card.rename')}
+                title={t('devices.card.rename')}
                 onClick={(event) => {
                   event.stopPropagation()
                   onRename()
@@ -172,8 +179,8 @@ export function DeviceCard({
             )}
             {onMove && (
               <IconButton
-                aria-label="移动到分组"
-                title="移动到分组"
+                aria-label={t('devices.card.moveToGroup')}
+                title={t('devices.card.moveToGroup')}
                 onClick={(event) => {
                   event.stopPropagation()
                   onMove()
@@ -195,7 +202,7 @@ export function DeviceCard({
               onKeyDown={(event) => event.stopPropagation()}
             >
               <ExternalLink className="size-3.5" aria-hidden />
-              {busy ? '打开中…' : '打开原厂 Hub'}
+              {busy ? t('devices.card.opening') : t('devices.card.openHub')}
             </Button>
           </div>
         </div>

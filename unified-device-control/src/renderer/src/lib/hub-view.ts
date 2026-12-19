@@ -1,3 +1,4 @@
+import type { MessageKey } from '../i18n/core'
 import type {
   DeviceConnectionState,
   DeviceShowcaseKind,
@@ -28,46 +29,56 @@ export interface RealDeviceView {
   productHex: string
   productSlug: string
   productName: string | null
+  identityLabelKey: MessageKey
+  /** 旧字段：简体中文标签（兼容既有测试/诊断输出；普通界面使用 labelKey 经 t() 渲染） */
   identityLabel: string
   identityTone: HubTone
   identityNote: string
   match: HubModelMatch | null
+  supportLabelKey: MessageKey
+  /** 旧字段：简体中文标签（兼容既有测试/诊断输出；普通界面使用 labelKey 经 t() 渲染） */
   supportLabel: string
   supportTone: HubTone
   supportNote: string
   compatibility: string
   evidence: string[]
   readOnlyNote: string
+  /** 歧义候选数量（>0 时界面用 status.ambiguous 等本地化文案展示） */
+  ambiguousCount: number
+  /** 名称/品牌回退键：无候选/无发现产品名时由界面按语言渲染（displayName/brand 保留简体回退，兼容既有数据合同） */
+  displayNameKey?: MessageKey
+  displayNameKeyVars?: Record<string, string | number>
+  brandKey?: MessageKey
 }
 
-export const IDENTITY_STATUS_LABEL: Record<IdentityResult['status'], { label: string; tone: HubTone }> = {
-  confirmed: { label: '已确认', tone: 'success' },
-  identified: { label: '已识别', tone: 'accent' },
-  ambiguous: { label: '待选择型号', tone: 'warning' },
-  unknown: { label: '未识别', tone: 'outline' },
+export const IDENTITY_STATUS_LABEL: Record<IdentityResult['status'], { labelKey: MessageKey; label: string; tone: HubTone }> = {
+  confirmed: { labelKey: 'status.confirmed', label: '已确认', tone: 'success' },
+  identified: { labelKey: 'status.identified', label: '已识别', tone: 'accent' },
+  ambiguous: { labelKey: 'status.ambiguous', label: '待选择型号', tone: 'warning' },
+  unknown: { labelKey: 'status.unknown', label: '未识别', tone: 'outline' },
 }
 
-export const SUPPORT_LEVEL_LABEL: Record<HubModelSupport['level'], { label: string; tone: HubTone }> = {
-  'webhid-filter-present': { label: '支持已登记', tone: 'accent' },
-  unconfirmed: { label: '支持未确认', tone: 'warning' },
+export const SUPPORT_LEVEL_LABEL: Record<HubModelSupport['level'], { labelKey: MessageKey; label: string; tone: HubTone }> = {
+  'webhid-filter-present': { labelKey: 'status.supportRegistered', label: '支持已登记', tone: 'accent' },
+  unconfirmed: { labelKey: 'status.supportUnconfirmed', label: '支持未确认', tone: 'warning' },
 }
 
-export const EMBED_STATE_LABEL: Record<HubEntry['embed']['state'], { label: string; tone: HubTone }> = {
-  verified: { label: '可内嵌', tone: 'success' },
-  'fallback-only': { label: '浏览器打开', tone: 'warning' },
+export const EMBED_STATE_LABEL: Record<HubEntry['embed']['state'], { labelKey: MessageKey; tone: HubTone }> = {
+  verified: { labelKey: 'status.embedAvailable', tone: 'success' },
+  'fallback-only': { labelKey: 'status.browserOpen', tone: 'warning' },
 }
 
-export const LOCAL_SERVICE_STATUS_LABEL: Record<HubEntry['localServices'][number]['status'], { label: string; tone: HubTone }> = {
-  unconfirmed: { label: '未确认', tone: 'warning' },
-  required: { label: '已确认必需', tone: 'danger' },
-  'not-required': { label: '已确认非必需', tone: 'success' },
+export const LOCAL_SERVICE_STATUS_LABEL: Record<HubEntry['localServices'][number]['status'], { labelKey: MessageKey; tone: HubTone }> = {
+  unconfirmed: { labelKey: 'status.supportUnconfirmed', tone: 'warning' },
+  required: { labelKey: 'status.confirmed', tone: 'danger' },
+  'not-required': { labelKey: 'status.verified', tone: 'success' },
 }
 
-export const HUB_PHASE_META: Record<HubViewState['phase'], { label: string; tone: 'neutral' | 'accent' | 'success' | 'warning' }> = {
-  idle: { label: '未打开', tone: 'neutral' },
-  loading: { label: '打开中', tone: 'accent' },
-  ready: { label: '已打开', tone: 'success' },
-  fallback: { label: '浏览器打开', tone: 'warning' },
+export const HUB_PHASE_META: Record<HubViewState['phase'], { labelKey: MessageKey; tone: 'neutral' | 'accent' | 'success' | 'warning' }> = {
+  idle: { labelKey: 'status.hubIdle', tone: 'neutral' },
+  loading: { labelKey: 'status.hubOpening', tone: 'accent' },
+  ready: { labelKey: 'status.hubReady', tone: 'success' },
+  fallback: { labelKey: 'status.hubFallback', tone: 'warning' },
 }
 
 export function formatHex4(value: number | undefined): string {
@@ -113,18 +124,31 @@ export function toRealDeviceView(
   const discoveredProduct = discovery?.product?.trim() || null
   const discoveredManufacturer = discovery?.manufacturer?.trim() || null
 
+  // 显示名称：候选/官方名或已发现的产品名；歧义与无产品名的未知设备由界面按语言渲染（displayNameKey/displayNameKeyVars）
   const displayName =
     candidate?.displayName ??
     (identity.status === 'ambiguous'
       ? `待选择型号（${identity.candidates.length} 个候选）`
       : discoveredProduct ?? '未识别设备')
+  const displayNameKey: MessageKey | undefined =
+    candidate?.displayName !== undefined
+      ? undefined
+      : identity.status === 'ambiguous'
+        ? 'status.ambiguous'
+        : discoveredProduct
+          ? undefined
+          : 'status.unidentifiedDevice'
+  const displayNameKeyVars =
+    displayNameKey === 'status.ambiguous' ? { count: identity.candidates.length } : undefined
   const brand = candidate?.brand ?? discoveredManufacturer ?? '未知厂商'
+  const brandKey: MessageKey | undefined = candidate?.brand !== undefined || discoveredManufacturer ? undefined : 'status.unknownVendor'
   const vendorHex = parsed?.vendorHex ?? formatHex4(discovery?.vendorId)
   const productHex = parsed?.productHex ?? formatHex4(discovery?.productId)
   const productSlug = parsed?.slug ?? identity.deviceKey.replace(/^hid:/, '')
   const productName = discoveredProduct ?? candidate?.displayName ?? null
   const identityMeta = IDENTITY_STATUS_LABEL[identity.status]
 
+  // 以下 compatibility / supportNote / readOnlyNote 为技术/诊断说明（不作为普通界面文案展示），保留中文原文
   let compatibility: string
   if (!modelId) {
     compatibility =
@@ -162,10 +186,12 @@ export function toRealDeviceView(
     productHex,
     productSlug,
     productName,
+    identityLabelKey: identityMeta.labelKey,
     identityLabel: identityMeta.label,
     identityTone: identityMeta.tone,
     identityNote: identity.note,
     match,
+    supportLabelKey: supportMeta?.labelKey ?? 'status.notMatchedHub',
     supportLabel: supportMeta?.label ?? '未匹配 Hub',
     supportTone: supportMeta?.tone ?? 'outline',
     supportNote,
@@ -174,6 +200,10 @@ export function toRealDeviceView(
     readOnlyNote: identity.writeAllowed
       ? '该型号存在已验证能力（当前仅 RS7 回报率；见设备详情，其它能力仍未验证）'
       : '只读：writeAllowed=false；未验证能力不开放写入',
+    ambiguousCount: identity.status === 'ambiguous' ? identity.candidates.length : 0,
+    displayNameKey,
+    displayNameKeyVars,
+    brandKey,
   }
 }
 
@@ -185,43 +215,51 @@ export function toRealDeviceViews(
   return identities.map((identity) => toRealDeviceView(hubs, identity, discoveryDevices[identity.deviceKey]))
 }
 
-/* ---------------- 首页键鼠 DeviceShowcase 展示映射 ---------------- */
+/* ---------------- 首页键鼠 DeviceShowcase 展示映射（文案键） ---------------- */
 
-export const DEVICE_KIND_LABEL: Record<DeviceShowcaseKind, string> = {
-  mouse: '鼠标',
-  keyboard: '键盘',
+export const DEVICE_KIND_LABEL: Record<DeviceShowcaseKind, MessageKey> = {
+  mouse: 'kind.mouse',
+  keyboard: 'kind.keyboard',
 }
 
 export const DEVICE_CONNECTION_META: Record<
   DeviceConnectionState,
-  { label: string; tone: 'success' | 'warning' | 'neutral'; hint: string }
+  { labelKey: MessageKey; tone: 'success' | 'warning' | 'neutral'; hintKey: MessageKey }
 > = {
   connected: {
-    label: '已连接',
+    labelKey: 'status.connected',
     tone: 'success',
-    hint: '当前已连接',
+    hintKey: 'status.connected',
   },
   sleeping: {
-    label: '休眠',
+    labelKey: 'status.sleeping',
     tone: 'warning',
-    hint: '此前发现过，当前未连接',
+    hintKey: 'status.sleeping',
   },
   disconnected: {
-    label: '未连接',
+    labelKey: 'status.disconnected',
     tone: 'neutral',
-    hint: '当前未连接',
+    hintKey: 'status.disconnected',
   },
 }
 
-export function formatLastSeen(iso: string | null | undefined): string {
+/** 上次发现时间的格式选项（配合 i18n 的 formatDate 使用，避免硬编码地区）。 */
+export const LAST_SEEN_FORMAT: Intl.DateTimeFormatOptions = {
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+}
+
+/** 格式化上次发现时间；传入本地化的日期格式化函数（formatDate），未提供时使用默认本地格式。 */
+export function formatLastSeen(
+  iso: string | null | undefined,
+  formatter?: (value: string, options?: Intl.DateTimeFormatOptions) => string,
+): string {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+  if (formatter) return formatter(iso, LAST_SEEN_FORMAT)
+  return date.toLocaleString(undefined, LAST_SEEN_FORMAT)
 }

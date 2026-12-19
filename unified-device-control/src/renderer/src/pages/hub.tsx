@@ -4,6 +4,7 @@ import { Badge, StatusDot } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { EMBED_STATE_LABEL, HUB_PHASE_META, hubDisplayName } from '../lib/hub-view'
 import { useHubStore } from '../state/hub-store'
+import { useI18n, translateMessage } from '../i18n'
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
   return (
@@ -15,6 +16,7 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
 }
 
 export function HubPage(): React.JSX.Element {
+  const { t } = useI18n()
   const {
     hubs,
     hubState,
@@ -57,19 +59,21 @@ export function HubPage(): React.JSX.Element {
     })()
   }
 
+  const embedMeta = hub ? EMBED_STATE_LABEL[hub.embed.state] : null
+
   return (
     <div className="mx-auto w-full max-w-[1280px] px-6 py-7 lg:px-8">
       <div className="mb-6">
         <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-ink-3">
           <span className="h-px w-5 bg-accent" />
-          原厂入口
+          {t('hub.eyebrow')}
         </div>
-        <h1 className="mt-2 text-[30px] font-semibold tracking-[-0.035em] text-ink">原厂 Hub</h1>
+        <h1 className="mt-2 text-[30px] font-semibold tracking-[-0.035em] text-ink">{t('hub.title')}</h1>
       </div>
 
       {(error || actionError) && (
         <div className="mb-5 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-3 text-caption text-danger">
-          {error ?? actionError}
+          {translateMessage(t, error ?? actionError)}
         </div>
       )}
 
@@ -77,7 +81,7 @@ export function HubPage(): React.JSX.Element {
         <div className="h-[360px] animate-pulse rounded-[22px] border border-line bg-surface-2/60 motion-reduce:animate-none" />
       ) : !hub ? (
         <div className="rounded-[22px] border border-dashed border-line bg-surface/50 px-6 py-16 text-center">
-          <p className="text-body font-medium text-ink">未登记原厂 Hub</p>
+          <p className="text-body font-medium text-ink">{t('hub.notRegistered')}</p>
         </div>
       ) : (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.9fr)]">
@@ -98,7 +102,7 @@ export function HubPage(): React.JSX.Element {
                   </h2>
                 </div>
               </div>
-              <Badge tone={EMBED_STATE_LABEL[hub.embed.state].tone}>{EMBED_STATE_LABEL[hub.embed.state].label}</Badge>
+              {embedMeta && <Badge tone={embedMeta.tone}>{t(embedMeta.labelKey)}</Badge>}
             </div>
 
             {hub.embed.state !== 'verified' && (
@@ -106,7 +110,7 @@ export function HubPage(): React.JSX.Element {
             )}
 
             <dl className="mt-5">
-              <InfoRow label="官方地址">{hub.origin}</InfoRow>
+              <InfoRow label={t('hub.officialAddress')}>{hub.origin}</InfoRow>
             </dl>
 
             <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -117,43 +121,43 @@ export function HubPage(): React.JSX.Element {
                   ) : (
                     <ExternalLink className="size-3.5" aria-hidden />
                   )}
-                  {busy || phase === 'loading' ? '正在打开…' : '打开原厂 Hub'}
+                  {busy || phase === 'loading' ? t('hub.opening') : t('detail.openHub')}
                 </Button>
               ) : (
                 <Button type="button" size="md" variant="primary" disabled={busy} onClick={openExternal}>
                   <ExternalLink className="size-3.5" aria-hidden />
-                  在系统浏览器打开
+                  {t('hub.openInBrowser')}
                 </Button>
               )}
               {hub.embed.state === 'verified' && (
                 <Button type="button" size="md" variant="secondary" disabled={busy} onClick={openExternal}>
                   <Globe className="size-3.5" aria-hidden />
-                  系统浏览器打开
+                  {t('hub.openInSystemBrowser')}
                 </Button>
               )}
               {isActive && phase === 'ready' && (
                 <Button type="button" size="md" variant="secondary" disabled={busy} onClick={reload}>
                   <RefreshCw className="size-3.5" aria-hidden />
-                  重新载入
+                  {t('hub.reload')}
                 </Button>
               )}
               {isActive && phase !== 'idle' && (
                 <Button type="button" size="md" variant="ghost" disabled={busy} onClick={close}>
                   <X className="size-3.5" aria-hidden />
-                  关闭
+                  {t('common.close')}
                 </Button>
               )}
             </div>
           </section>
 
           <section className="rounded-[22px] border border-line/80 bg-surface p-6 shadow-card">
-            <p className="text-[11px] text-ink-3">运行状态</p>
+            <p className="text-[11px] text-ink-3">{t('hub.runState')}</p>
             <div className="mt-3 flex items-center gap-2">
               <StatusDot tone={phaseMeta.tone} pulse={phase === 'loading'} />
-              <span className="text-title font-semibold text-ink">{phaseMeta.label}</span>
+              <span className="text-title font-semibold text-ink">{t(phaseMeta.labelKey)}</span>
             </div>
             <div className="mt-5 border-t border-line/70 pt-4">
-              <p className="text-[11px] text-ink-3">支持型号</p>
+              <p className="text-[11px] text-ink-3">{t('hub.supportedModels')}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {hub.models.map((model) => (
                   <span

@@ -20,10 +20,12 @@ export {
   formatNumber,
   interpolate,
   isLanguage,
+  messageKeyFromText,
   normalizeLanguage,
   placeholderNames,
+  translateMessage,
 } from './core'
-export type { Language, MessageKey, Translate } from './core'
+export type { Language, MessageKey, MessageMatch, Translate } from './core'
 
 export interface I18nValue {
   language: Language

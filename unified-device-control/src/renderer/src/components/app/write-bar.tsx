@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Loader2, TimerOff } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import type { WriteFeedback } from '../../state/device-store'
 import { Button } from '../ui/button'
+import { useI18n } from '../../i18n'
 
 const TONE = {
   idle: { wrap: 'border-line bg-surface-2 text-ink-2', icon: AlertTriangle },
@@ -15,26 +16,30 @@ export function WriteBar({
   feedback,
   onApply,
   disabled,
-  applyLabel = '应用并回读',
+  applyLabel,
 }: {
   feedback: WriteFeedback
   onApply: () => void
   disabled?: boolean
   applyLabel?: string
 }): React.JSX.Element {
+  const { t } = useI18n()
   const tone = TONE[feedback.phase]
   const Icon = tone.icon
+  const title = feedback.titleText ?? (feedback.titleKey ? t(feedback.titleKey, feedback.titleVars) : '')
+  const detail = feedback.detailText ?? (feedback.detailKey ? t(feedback.detailKey, feedback.detailVars) : '')
+  const label = applyLabel ?? t('demo.applyAndRead')
   return (
     <div className={cn('flex items-center justify-between gap-4 rounded-[14px] border px-4 py-3', tone.wrap)}>
       <div className="flex min-w-0 items-start gap-2.5">
         <Icon className={cn('mt-0.5 size-4 shrink-0', feedback.phase === 'pending' && 'animate-spin')} />
         <div className="min-w-0">
-          <p className="text-body font-medium">{feedback.title}</p>
-          <p className="mt-0.5 truncate text-caption opacity-80">{feedback.detail}</p>
+          <p className="text-body font-medium">{title}</p>
+          <p className="mt-0.5 truncate text-caption opacity-80">{detail}</p>
         </div>
       </div>
       <Button variant="primary" size="sm" onClick={onApply} disabled={disabled || feedback.phase === 'pending'}>
-        {feedback.phase === 'pending' ? '写入中…' : applyLabel}
+        {feedback.phase === 'pending' ? t('demo.feedback.writing') : label}
       </Button>
     </div>
   )

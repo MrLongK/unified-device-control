@@ -98,3 +98,114 @@ export function formatNumber(language: Language, value: number, options?: Intl.N
 }
 
 export { zhHans }
+
+/* ---------------- 主进程中文消息 → 字典键（渲染层映射，阶段 A 未改主进程） ---------------- */
+
+/**
+ * 已知主进程固定消息（当前仍为 zh-Hans 原文）→ message.* 键。
+ * 仅覆盖 ProfileActionResult / CatalogActionResult 及 ProfileError 的固定文案；
+ * 未知消息（含设备/协议/诊断技术信息）由 translateMessage 原样回退。
+ */
+const MESSAGE_TEXT_TO_KEY: Record<string, MessageKey> = {
+  // ProfileActionResult.message
+  '已应用到设备': 'message.profile.applied',
+  '已保存，等待设备连接': 'message.profile.savedPending',
+  '已保存': 'message.profile.saved',
+  '回读不一致，已恢复原值': 'message.profile.mismatchRestored',
+  '能力未验证，无法写入': 'message.profile.notVerified',
+  '无法写入': 'message.profile.cannotWrite',
+  '同步失败，请重试': 'message.profile.syncFailed',
+  '已切换': 'message.profile.switched',
+  '已切换，等待设备连接': 'message.profile.switchedWaiting',
+  '已切换并应用到设备': 'message.profile.switchedApplied',
+  '已创建配置': 'message.profile.created',
+  '已重命名': 'message.profile.renamed',
+  '已复制配置': 'message.profile.duplicated',
+  '已删除配置': 'message.profile.deleted',
+  '已设为默认': 'message.profile.defaultSet',
+  '已导入配置': 'message.profile.imported',
+  '已导出配置': 'message.profile.exported',
+  '已恢复备份，等待设备连接': 'message.profile.restored',
+  '已恢复备份并应用到设备': 'message.profile.restoredApplied',
+  '已保存备份设置': 'message.profile.backupSettingsSaved',
+  '该设备暂不支持配置档案': 'message.profile.unsupported',
+  '该能力尚未通过验证，不能保存': 'message.profile.cannotSave',
+  '取值不在允许范围': 'message.profile.valueOutOfRange',
+  '设备未连接': 'message.profile.notConnected',
+  '已是最新': 'message.profile.upToDate',
+  '已取消': 'message.profile.cancelled',
+  '该型号没有可用的已验证能力': 'message.profile.noVerifiedCapability',
+  '配置不存在': 'message.profile.notFound',
+  '配置名称不能为空': 'message.profile.nameEmpty',
+  '至少保留一个配置': 'message.profile.keepAtLeastOne',
+  // 同步失败原因（配置档案值状态 / 详情标题）
+  '能力未验证': 'message.profile.syncNotVerified',
+  '回读不一致': 'message.profile.syncMismatch',
+  '写入失败': 'message.profile.syncWriteFailed',
+  // CatalogActionResult.message
+  '已创建分组': 'message.catalog.groupCreated',
+  '已保存分组': 'message.catalog.groupSaved',
+  '已删除分组，设备移至未分组': 'message.catalog.groupDeleted',
+  '已保存分组顺序': 'message.catalog.groupOrderSaved',
+  '已更新折叠状态': 'message.catalog.collapseSaved',
+  '已更新设备名称': 'message.catalog.deviceRenamed',
+  '已恢复官方名称': 'message.catalog.deviceNameCleared',
+  '已移动设备': 'message.catalog.deviceMoved',
+  '已保存设备顺序': 'message.catalog.deviceOrderSaved',
+  '分组名称不能为空': 'message.catalog.groupNameEmpty',
+  '分组名称已存在': 'message.catalog.groupNameDuplicate',
+  '颜色格式不合法': 'message.catalog.colorInvalid',
+  '分组图标不合法': 'message.catalog.iconInvalid',
+  '分组不存在': 'message.catalog.groupNotFound',
+}
+
+/** 带数字参数的固定消息模式（主进程以模板拼出中文原文）。 */
+const MESSAGE_PATTERNS: { pattern: RegExp; key: MessageKey; vars: (match: RegExpExecArray) => Record<string, string | number> }[] = [
+  {
+    pattern: /^分组名称不能超过 (\d+) 个字符$/,
+    key: 'message.catalog.groupNameTooLong',
+    vars: (m) => ({ max: Number(m[1]) }),
+  },
+  {
+    pattern: /^分组数量不能超过 (\d+) 个$/,
+    key: 'message.catalog.tooManyGroups',
+    vars: (m) => ({ max: Number(m[1]) }),
+  },
+  {
+    pattern: /^设备名称不能超过 (\d+) 个字符$/,
+    key: 'message.catalog.deviceNameTooLong',
+    vars: (m) => ({ max: Number(m[1]) }),
+  },
+  {
+    pattern: /^配置名称不能超过 (\d+) 个字符$/,
+    key: 'message.profile.nameTooLong',
+    vars: (m) => ({ max: Number(m[1]) }),
+  },
+]
+
+export interface MessageMatch {
+  key: MessageKey
+  vars?: Record<string, string | number>
+}
+
+/**
+ * 已知中文消息 → message.* 键 + 参数；未知消息返回 null（由调用方回退原文）。
+ * 注意：主进程 action result 仍返回 zh-Hans message（阶段 A 未改主进程）；本函数只做渲染层映射。
+ */
+export function messageKeyFromText(text: string): MessageMatch | null {
+  const trimmed = text.trim()
+  const exact = MESSAGE_TEXT_TO_KEY[trimmed]
+  if (exact) return { key: exact }
+  for (const rule of MESSAGE_PATTERNS) {
+    const match = rule.pattern.exec(trimmed)
+    if (match) return { key: rule.key, vars: rule.vars(match) }
+  }
+  return null
+}
+
+/** 已知主进程中文消息 → 当前语言文案；未知消息原样返回（技术/诊断错误不翻译）。 */
+export function translateMessage(t: Translate, text: string | null | undefined, fallback = ''): string {
+  if (text === null || text === undefined || text === '') return fallback
+  const hit = messageKeyFromText(text)
+  return hit ? t(hit.key, hit.vars) : text
+}

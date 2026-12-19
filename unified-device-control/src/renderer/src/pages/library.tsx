@@ -10,15 +10,16 @@ import { SectionCard } from '../components/app/section-card'
 import { useHubStore } from '../state/hub-store'
 import { EMBED_STATE_LABEL, hubDisplayName, toRealDeviceViews, type RealDeviceView } from '../lib/hub-view'
 import { customNameFor, displayNameFor } from '../lib/device-catalog'
+import { useI18n, translateMessage, type MessageKey } from '../i18n'
 import type { IdentityResult } from '@shared/contracts'
 import type { RouteId } from '../app/routes'
 
-const FILTERS = [
-  { id: 'all', label: '全部' },
-  { id: 'matched', label: '已匹配' },
-  { id: 'unconfirmed', label: '未确认' },
-  { id: 'unmatched', label: '未匹配' },
-] as const
+const FILTERS: { id: string; labelKey: MessageKey }[] = [
+  { id: 'all', labelKey: 'library.filter.all' },
+  { id: 'matched', labelKey: 'library.filter.matched' },
+  { id: 'unconfirmed', labelKey: 'library.filter.unconfirmed' },
+  { id: 'unmatched', labelKey: 'library.filter.unmatched' },
+]
 
 /** 是否为键鼠类设备：已识别键鼠，或名称明显为键鼠的未登记/未识别设备。 */
 export function isKeyboardOrMouseView(view: RealDeviceView): boolean {
@@ -40,6 +41,7 @@ export function partitionLibraryViews(views: RealDeviceView[]): {
 }
 
 export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => void }): React.JSX.Element {
+  const { t } = useI18n()
   const {
     hubs,
     identities,
@@ -82,16 +84,24 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
       .selectIdentity(deviceKey, modelId)
       .then(() => {
         setPicking(null)
-        setNotice('已记录型号选择')
+        setNotice(t('library.selectedNotice'))
         void refreshIdentity()
       })
-      .catch((error: unknown) => setNotice(`选择失败：${error instanceof Error ? error.message : String(error)}`))
+      .catch((error: unknown) => {
+        setNotice(t('library.selectFailed', { error: translateMessage(t, error instanceof Error ? error.message : String(error)) }))
+      })
   }
 
   const pickingView = picking ? views.find((view) => view.deviceKey === picking.deviceKey) : undefined
   const pickingName = pickingView
     ? displayNameFor(catalog, pickingView.modelId, pickingView.displayName)
-    : '该设备'
+    : t('library.thisDevice')
+
+  const viewName = (view: RealDeviceView): string => {
+    if (view.displayNameKey) return t(view.displayNameKey, view.displayNameKeyVars)
+    return displayNameFor(catalog, view.modelId, view.displayName) || t('status.unidentifiedDevice')
+  }
+  const viewBrand = (view: RealDeviceView): string => (view.brandKey ? t(view.brandKey) : view.brand)
 
   const renderRow = (view: RealDeviceView): React.JSX.Element => {
     const match = view.match
@@ -99,16 +109,16 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
       <li key={view.deviceKey} className="px-5 py-4">
         <div className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2">
           <div className="flex size-[36px] items-center justify-center rounded-[11px] border border-line bg-surface-2 text-caption font-semibold text-ink-2">
-            {view.brand.slice(0, 1)}
+            {(viewBrand(view).slice(0, 1) || '?').toUpperCase()}
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-body font-medium text-ink">{displayNameFor(catalog, view.modelId, view.displayName)}</p>
-              <Badge tone={view.identityTone}>{view.identityLabel}</Badge>
-              {match && <Badge tone={view.supportTone}>{view.supportLabel}</Badge>}
+              <p className="text-body font-medium text-ink">{viewName(view)}</p>
+              <Badge tone={view.identityTone}>{t(view.identityLabelKey)}</Badge>
+              {match && <Badge tone={view.supportTone}>{t(view.supportLabelKey)}</Badge>}
             </div>
             <p className="mt-0.5 truncate text-[11px] text-ink-3">
-              {view.brand}{match ? ` · ${hubDisplayName(match.hub)}` : ''}
+              {[viewBrand(view), match ? hubDisplayName(match.hub) : ''].filter(Boolean).join(' · ')}
             </p>
           </div>
           <div className="flex max-w-[230px] shrink-0 flex-col items-end gap-1.5">
@@ -121,7 +131,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
                   onClick={() => void openHub(match.hub.id)}
                 >
                   <ExternalLink className="size-3.5" />
-                  打开 {match.hub.name}
+                  {t('library.openHub', { name: match.hub.name })}
                 </Button>
               ) : (
                 <Button
@@ -131,17 +141,17 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
                   onClick={() => void openHubExternal(match.hub.id)}
                 >
                   <Globe className="size-3.5" />
-                  浏览器打开
+                  {t('library.browserOpen')}
                 </Button>
               ))}
             {view.identity.status === 'ambiguous' && (
               <Button size="sm" variant="secondary" onClick={() => setPicking(view.identity)}>
-                选择型号
+                {t('library.selectModel')}
               </Button>
             )}
             {view.identity.status === 'identified' && (
               <Button size="sm" variant="ghost" onClick={() => setPicking(view.identity)}>
-                确认型号
+                {t('library.confirmModel')}
               </Button>
             )}
           </div>
@@ -152,12 +162,12 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
 
   return (
     <PageShell
-      title="设备库"
-      actions={<Badge tone="outline">{hubs.length} 个原厂 Hub</Badge>}
+      title={t('library.title')}
+      actions={<Badge tone="outline">{t('library.hubCount', { count: hubs.length })}</Badge>}
     >
       {notice && <div className="mb-4 rounded-[14px] border border-accent/25 bg-accent-soft px-4 py-2.5 text-caption text-accent-ink">{notice}</div>}
-      {error && <div className="mb-4 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-3 text-caption text-danger">读取失败：{error}</div>}
-      {actionError && <div className="mb-4 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-3 text-caption text-danger">操作失败：{actionError}</div>}
+      {error && <div className="mb-4 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-3 text-caption text-danger">{t('library.readFailed', { error: translateMessage(t, error) })}</div>}
+      {actionError && <div className="mb-4 rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-3 text-caption text-danger">{t('library.actionFailed', { error: translateMessage(t, actionError) })}</div>}
 
       <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 space-y-5 xl:col-span-9">
@@ -165,7 +175,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
             <Tabs value={filter} onValueChange={setFilter}>
               <Segmented>
                 {FILTERS.map((item) => (
-                  <SegmentedItem key={item.id} value={item.id}>{item.label}</SegmentedItem>
+                  <SegmentedItem key={item.id} value={item.id}>{t(item.labelKey)}</SegmentedItem>
                 ))}
               </Segmented>
             </Tabs>
@@ -173,19 +183,20 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
               <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
               <Input
                 className="pl-8"
-                placeholder="搜索品牌或型号"
+                placeholder={t('library.searchPlaceholder')}
+                aria-label={t('library.searchPlaceholder')}
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
               />
             </div>
           </div>
 
-          <SectionCard title={`设备 · ${filtered.length}`} bodyClassName="px-0 py-0">
-            <ul className="divide-y divide-line/70">
+          <SectionCard title={t('library.sectionTitle', { count: filtered.length })} bodyClassName="px-0 py-0">
+            <ul className="divide-y divide-line/70" data-testid="library-primary-list">
               {primary.map((view) => renderRow(view))}
               {primary.length === 0 && (
                 <li className="px-5 py-10 text-center text-caption text-ink-3">
-                  {filtered.length === 0 ? '没有匹配的设备' : '暂无匹配的键鼠设备'}
+                  {filtered.length === 0 ? t('library.noMatch') : t('library.noPrimary')}
                 </li>
               )}
             </ul>
@@ -200,7 +211,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
               <button
                 type="button"
                 aria-expanded={othersExpanded}
-                aria-label="展开或收起其他 HID"
+                aria-label={t('library.otherHidToggle')}
                 onClick={() => setShowOthers((current) => !current)}
                 className="flex w-full items-center gap-2 px-4 py-3 text-left"
               >
@@ -209,13 +220,13 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
                 ) : (
                   <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
                 )}
-                <span className="text-caption font-medium text-ink">其他 HID（{others.length}）</span>
+                <span className="text-caption font-medium text-ink">{t('library.otherHidTitle', { count: others.length })}</span>
                 {!othersExpanded && otherUnknownCount > 0 && (
-                  <Badge tone="outline">未识别 {otherUnknownCount}</Badge>
+                  <Badge tone="outline">{t('library.otherHidUnknown', { count: otherUnknownCount })}</Badge>
                 )}
               </button>
               {othersExpanded && (
-                <ul className="divide-y divide-line/70 border-t border-line/70">
+                <ul className="divide-y divide-line/70 border-t border-line/70" data-testid="library-other-list">
                   {others.map((view) => renderRow(view))}
                 </ul>
               )}
@@ -224,34 +235,37 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-3">
-          <SectionCard title="原厂 Hub" action={<Badge tone="outline">{hubs.length}</Badge>}>
+          <SectionCard title={t('library.hubSection')} action={<Badge tone="outline">{hubs.length}</Badge>}>
             <div className="space-y-2.5">
-              {hubs.map((hub) => (
-                <div key={hub.id} className="rounded-[12px] border border-line/70 bg-surface-2/40 px-3 py-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 truncate text-caption font-medium text-ink">{hubDisplayName(hub)}</p>
-                    <Badge tone={EMBED_STATE_LABEL[hub.embed.state].tone} className="shrink-0">
-                      {EMBED_STATE_LABEL[hub.embed.state].label}
-                    </Badge>
+              {hubs.map((hub) => {
+                const embedMeta = EMBED_STATE_LABEL[hub.embed.state]
+                return (
+                  <div key={hub.id} className="rounded-[12px] border border-line/70 bg-surface-2/40 px-3 py-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 truncate text-caption font-medium text-ink">{hubDisplayName(hub)}</p>
+                      <Badge tone={embedMeta.tone} className="shrink-0">
+                        {t(embedMeta.labelKey)}
+                      </Badge>
+                    </div>
+                    <p className="mt-1.5 truncate font-mono text-[10px] text-ink-3">{hub.origin}</p>
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busyHubId === hub.id}
+                        onClick={() => void (hub.embed.state === 'verified' ? openHub(hub.id) : openHubExternal(hub.id))}
+                      >
+                        <ExternalLink className="size-3.5" />
+                        {t('common.open')}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => onNavigate('hub')}>
+                        {t('common.details')}
+                      </Button>
+                    </div>
                   </div>
-                  <p className="mt-1.5 truncate font-mono text-[10px] text-ink-3">{hub.origin}</p>
-                  <div className="mt-2 flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busyHubId === hub.id}
-                      onClick={() => void (hub.embed.state === 'verified' ? openHub(hub.id) : openHubExternal(hub.id))}
-                    >
-                      <ExternalLink className="size-3.5" />
-                      打开
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => onNavigate('hub')}>
-                      详情
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {hubs.length === 0 && <p className="text-caption text-ink-3">暂无原厂 Hub</p>}
+                )
+              })}
+              {hubs.length === 0 && <p className="text-caption text-ink-3">{t('library.noHubs')}</p>}
             </div>
           </SectionCard>
         </div>
@@ -259,8 +273,8 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
 
       <Dialog open={picking !== null} onOpenChange={(open) => !open && setPicking(null)}>
         <DialogContent>
-          <DialogTitle>选择型号</DialogTitle>
-          <DialogDescription>为 {pickingName} 选择型号</DialogDescription>
+          <DialogTitle>{t('library.selectModelTitle')}</DialogTitle>
+          <DialogDescription>{t('library.selectModelDesc', { name: pickingName })}</DialogDescription>
           <div className="mt-4 space-y-2">
             {picking?.candidates.map((candidate) => (
               <div key={candidate.modelId} className="flex items-center justify-between gap-3 rounded-[12px] border border-line/80 bg-surface-2/50 px-3 py-2.5">
@@ -270,7 +284,7 @@ export function LibraryPage({ onNavigate }: { onNavigate: (route: RouteId) => vo
                 </div>
                 <Button size="sm" variant="primary" onClick={() => selectCandidate(picking.deviceKey, candidate.modelId)}>
                   <UserCheck className="size-3.5" />
-                  选择
+                  {t('library.select')}
                 </Button>
               </div>
             ))}

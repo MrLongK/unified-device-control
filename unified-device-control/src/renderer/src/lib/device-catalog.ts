@@ -1,3 +1,4 @@
+import type { MessageKey } from '../i18n/core'
 import type {
   CatalogDevice,
   CatalogGroup,
@@ -7,21 +8,22 @@ import type {
 } from '@shared/contracts'
 
 export const UNGROUPED_ID = '__ungrouped__'
-export const UNGROUPED_LABEL = '未分组'
+/** 「未分组」标签的字典键（界面用 t(UNGROUPED_LABEL_KEY) 展示）。 */
+export const UNGROUPED_LABEL_KEY: MessageKey = 'devices.ungrouped'
 export const GROUP_NAME_MAX = 16
 export const DEVICE_NAME_MAX = 24
 
-export const GROUP_ICON_OPTIONS: { id: CatalogGroupIcon; label: string }[] = [
-  { id: 'folder', label: '文件夹' },
-  { id: 'star', label: '星标' },
-  { id: 'gamepad', label: '游戏' },
-  { id: 'briefcase', label: '办公' },
-  { id: 'home', label: '桌面' },
-  { id: 'mouse', label: '鼠标' },
-  { id: 'keyboard', label: '键盘' },
-  { id: 'headphones', label: '耳机' },
-  { id: 'zap', label: '性能' },
-  { id: 'layers', label: '其他' },
+export const GROUP_ICON_OPTIONS: { id: CatalogGroupIcon; labelKey: MessageKey }[] = [
+  { id: 'folder', labelKey: 'devices.groupIcons.folder' },
+  { id: 'star', labelKey: 'devices.groupIcons.star' },
+  { id: 'gamepad', labelKey: 'devices.groupIcons.gamepad' },
+  { id: 'briefcase', labelKey: 'devices.groupIcons.briefcase' },
+  { id: 'home', labelKey: 'devices.groupIcons.home' },
+  { id: 'mouse', labelKey: 'devices.groupIcons.mouse' },
+  { id: 'keyboard', labelKey: 'devices.groupIcons.keyboard' },
+  { id: 'headphones', labelKey: 'devices.groupIcons.headphones' },
+  { id: 'zap', labelKey: 'devices.groupIcons.zap' },
+  { id: 'layers', labelKey: 'devices.groupIcons.layers' },
 ]
 
 export const GROUP_COLOR_OPTIONS = [
@@ -63,8 +65,9 @@ export function groupIdFor(catalog: CatalogSnapshot | null, modelId: string | nu
   return catalogGroupFor(catalog, modelId)?.id ?? null
 }
 
-export function groupNameFor(catalog: CatalogSnapshot | null, modelId: string | null | undefined): string {
-  return catalogGroupFor(catalog, modelId)?.name ?? UNGROUPED_LABEL
+/** 设备所属分组名（未分组时返回传入的本地化未分组标签）。 */
+export function groupNameFor(catalog: CatalogSnapshot | null, modelId: string | null | undefined, ungroupedLabel = '未分组'): string {
+  return catalogGroupFor(catalog, modelId)?.name ?? ungroupedLabel
 }
 
 /** 某分组下按目录顺序排列的设备；groupId 为 null 表示未分组。 */
@@ -107,11 +110,13 @@ export type CatalogSearchResult =
 /**
  * 设备搜索：匹配设备名称（自定义/官方）、品牌、型号、分组名称；
  * 分组名命中时同时列出该分组及组内设备，便于定位。
+ * ungroupedLabel 为当前语言的「未分组」标签（用于匹配与结果显示）。
  */
 export function searchCatalog(
   items: DeviceShowcaseItem[],
   catalog: CatalogSnapshot | null,
   query: string,
+  ungroupedLabel = '未分组',
 ): CatalogSearchResult[] {
   const keyword = query.trim().toLowerCase()
   if (keyword.length === 0) return []
@@ -124,15 +129,15 @@ export function searchCatalog(
     count: groupCount(items, catalog, group.id),
   }))
   const ungroupedCount = groupCount(items, catalog, null)
-  if (UNGROUPED_LABEL.includes(keyword) && ungroupedCount > 0) {
-    groupResults.push({ kind: 'group', groupId: UNGROUPED_ID, name: UNGROUPED_LABEL, count: ungroupedCount })
+  if (ungroupedLabel.toLowerCase().includes(keyword) && ungroupedCount > 0) {
+    groupResults.push({ kind: 'group', groupId: UNGROUPED_ID, name: ungroupedLabel, count: ungroupedCount })
   }
   const matchedGroupIds = new Set(matchedGroups.map((group) => group.id))
   const deviceResults: CatalogSearchResult[] = []
   for (const item of items) {
     const customName = customNameFor(catalog, item.modelId) ?? ''
     const groupId = groupIdFor(catalog, item.modelId)
-    const groupName = groupId ? catalog?.groups.find((group) => group.id === groupId)?.name ?? UNGROUPED_LABEL : UNGROUPED_LABEL
+    const groupName = groupId ? catalog?.groups.find((group) => group.id === groupId)?.name ?? ungroupedLabel : ungroupedLabel
     const haystack = [item.displayName, customName, item.brand, item.modelId ?? '', groupName].join(' ').toLowerCase()
     if (haystack.includes(keyword) || (groupId !== null && matchedGroupIds.has(groupId))) {
       deviceResults.push({ kind: 'device', item, groupId, groupName })

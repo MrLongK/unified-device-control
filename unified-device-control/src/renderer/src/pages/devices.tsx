@@ -35,7 +35,6 @@ import {
   GROUP_ICON_OPTIONS,
   GROUP_NAME_MAX,
   UNGROUPED_ID,
-  UNGROUPED_LABEL,
   catalogGroupFor,
   customNameFor,
   displayNameFor,
@@ -48,6 +47,7 @@ import {
 import { DEVICE_CONNECTION_META } from '../lib/hub-view'
 import { cn } from '../lib/utils'
 import { useHubStore } from '../state/hub-store'
+import { useI18n, translateMessage } from '../i18n'
 
 const GROUP_ICONS: Record<CatalogGroupIcon, LucideIcon> = {
   folder: Folder,
@@ -97,6 +97,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
     openHub,
     openHubExternal,
   } = useHubStore()
+  const { t } = useI18n()
   const api = window.deviceAPI
   const devices = useMemo(
     () => showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard'),
@@ -123,11 +124,11 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
     try {
       const result = await action()
       applyCatalog(result.snapshot)
-      if (!result.ok) setNotice({ ok: false, text: result.message })
-      else if (!options.silent) setNotice({ ok: true, text: options.success ?? result.message })
+      if (!result.ok) setNotice({ ok: false, text: translateMessage(t, result.message) })
+      else if (!options.silent) setNotice({ ok: true, text: options.success ?? translateMessage(t, result.message) })
       return result
     } catch (cause) {
-      setNotice({ ok: false, text: cause instanceof Error ? cause.message : String(cause) })
+      setNotice({ ok: false, text: translateMessage(t, cause instanceof Error ? cause.message : String(cause)) })
       return null
     } finally {
       setBusy(false)
@@ -135,7 +136,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
   }
 
   const trimmed = keyword.trim()
-  const results = useMemo(() => searchCatalog(devices, catalog, keyword), [devices, catalog, keyword])
+  const ungroupedLabel = t('devices.ungrouped')
+  const results = useMemo(() => searchCatalog(devices, catalog, keyword, ungroupedLabel), [devices, catalog, keyword, ungroupedLabel])
   const ungroupedDevices = useMemo(() => sortGroupDevices(devices, catalog, null), [devices, catalog])
   const ungroupedCount = ungroupedDevices.length
   const groups = catalog?.groups ?? []
@@ -233,7 +235,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
               deviceKey: item.deviceKey ?? null,
               groupId: targetGid,
             }),
-          { success: '已移动设备' },
+          { success: t('message.catalog.deviceMoved') },
         )
       }
       return
@@ -280,7 +282,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
             groupId: targetGid,
             beforeModelId: targetModelId,
           }),
-        { success: '已移动设备' },
+        { success: t('message.catalog.deviceMoved') },
       )
     }
   }
@@ -317,7 +319,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
           deviceKey: renameDialog.deviceKey,
           name,
         }),
-      { success: name ? '已更新设备名称' : '已恢复官方名称' },
+      { success: name ? t('message.catalog.deviceRenamed') : t('message.catalog.deviceNameCleared') },
     )
     if (result?.ok) setRenameDialog(null)
   }
@@ -331,7 +333,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
           deviceKey: moveDialog.deviceKey,
           groupId,
         }),
-      { success: '已移动设备' },
+      { success: t('message.catalog.deviceMoved') },
     )
     if (result?.ok) setMoveDialog(null)
   }
@@ -339,7 +341,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
   const confirmDeleteGroup = async (): Promise<void> => {
     if (!deleteGroup) return
     const result = await run(() => api.deleteCatalogGroup(deleteGroup.id), {
-      success: '已删除分组，设备移至未分组',
+      success: t('message.catalog.groupDeleted'),
     })
     if (result?.ok) setDeleteGroup(null)
   }
@@ -351,7 +353,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
     if (list.length === 0) {
       return (
         <div className="rounded-[16px] border border-dashed border-line bg-surface/30 px-4 py-8 text-center text-caption text-ink-3">
-          拖入设备到此分组
+          {t('devices.emptyGroupHint')}
         </div>
       )
     }
@@ -427,12 +429,12 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-ink-3">
             <span className="h-px w-5 bg-accent" />
-            设备
+            {t('devices.eyebrow')}
           </div>
           <div className="mt-2 flex items-center gap-2">
-            <h1 className="text-[30px] font-semibold tracking-[-0.035em] text-ink">我的设备</h1>
+            <h1 className="text-[30px] font-semibold tracking-[-0.035em] text-ink">{t('devices.title')}</h1>
             <span className="inline-flex items-center rounded-pill border border-line/80 bg-surface/60 px-2.5 py-1 text-[11px] text-ink-3">
-              {devices.length} 台设备
+              {t('devices.count', { count: devices.length })}
             </span>
           </div>
         </div>
@@ -441,15 +443,15 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
             <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" />
             <Input
               className="h-[32px] pl-8 pr-8"
-              placeholder="搜索设备或分组"
-              aria-label="搜索设备或分组"
+              placeholder={t('devices.searchPlaceholder')}
+              aria-label={t('devices.searchLabel')}
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
             />
             {keyword.length > 0 && (
               <button
                 type="button"
-                aria-label="清除搜索"
+                aria-label={t('devices.clearSearch')}
                 onClick={() => setKeyword('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[6px] p-0.5 text-ink-3 hover:bg-surface-2 hover:text-ink"
               >
@@ -472,7 +474,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
             }
           >
             <FolderPlus className="size-3.5" aria-hidden />
-            新建分组
+            {t('devices.newGroup')}
           </Button>
         </div>
       </div>
@@ -485,9 +487,9 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
             !error && !actionError && notice?.ok && 'border-success/25 bg-success-soft text-success',
           )}
         >
-          <span>{error ?? actionError ?? notice?.text}</span>
+          <span>{translateMessage(t, error ?? actionError ?? notice?.text)}</span>
           {notice && (
-            <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100">
+            <button type="button" aria-label={t('devices.dismiss')} onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100">
               <X className="size-3.5" />
             </button>
           )}
@@ -497,7 +499,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
       {trimmed.length > 0 ? (
         <div className="rounded-[16px] border border-line bg-surface p-2 shadow-card" data-testid="catalog-search-results">
           {results.length === 0 ? (
-            <p className="px-3 py-3 text-caption text-ink-3">没有匹配的设备或分组</p>
+            <p className="px-3 py-3 text-caption text-ink-3">{t('devices.noMatch')}</p>
           ) : (
             <ul className="divide-y divide-line/60">
               {results.map((result) =>
@@ -512,8 +514,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                     >
                       <Folder className="size-4 shrink-0 text-ink-3" aria-hidden />
                       <span className="truncate text-caption font-medium text-ink">{result.name}</span>
-                      <Badge tone="outline">分组</Badge>
-                      <span className="ml-auto shrink-0 text-[11px] text-ink-3">{result.count} 台</span>
+                      <Badge tone="outline">{t('devices.groupBadge')}</Badge>
+                      <span className="ml-auto shrink-0 text-[11px] text-ink-3">{t('devices.groupCount', { count: result.count })}</span>
                     </button>
                   </li>
                 ) : (
@@ -549,9 +551,9 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
         </div>
       ) : devices.length === 0 ? (
         <div className="rounded-[22px] border border-dashed border-line bg-surface/50 px-6 py-16 text-center">
-          <p className="text-body font-medium text-ink">暂未发现设备</p>
+          <p className="text-body font-medium text-ink">{t('devices.noDevicesTitle')}</p>
           <p className="mx-auto mt-2 max-w-[420px] text-caption leading-5 text-ink-3">
-            请连接键盘或鼠标后重试。
+            {t('devices.noDevicesHint')}
           </p>
         </div>
       ) : (
@@ -589,13 +591,13 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                   }}
                   className="flex items-center gap-2 rounded-[12px] px-2 py-1.5"
                 >
-                  <span className="cursor-grab text-ink-3" title="拖动调整分组顺序" aria-hidden>
+                  <span className="cursor-grab text-ink-3" title={t('devices.dragGroupTitle')} aria-hidden>
                     <GripVertical className="size-4" />
                   </span>
                   <button
                     type="button"
                     aria-expanded={!collapsed}
-                    aria-label={collapsed ? `展开分组 ${group.name}` : `收起分组 ${group.name}`}
+                    aria-label={collapsed ? t('devices.groupExpandAria', { name: group.name }) : t('devices.groupCollapseAria', { name: group.name })}
                     onClick={() => toggleCollapse(group.id, list.length)}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
@@ -612,8 +614,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                   </button>
                   <div className="flex shrink-0 items-center gap-0.5">
                     <IconButton
-                      aria-label={`编辑分组 ${group.name}`}
-                      title="编辑分组"
+                      aria-label={t('devices.groupEditAria', { name: group.name })}
+                      title={t('devices.editGroupTitle')}
                       onClick={() =>
                         setGroupDialog({
                           mode: 'edit',
@@ -627,8 +629,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                       <Pencil className="size-3.5" />
                     </IconButton>
                     <IconButton
-                      aria-label={`删除分组 ${group.name}`}
-                      title="删除分组"
+                      aria-label={t('devices.groupDeleteAria', { name: group.name })}
+                      title={t('devices.deleteGroupTitle')}
                       tone="danger"
                       onClick={() => setDeleteGroup(group)}
                     >
@@ -647,7 +649,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                 sectionRefs.current[UNGROUPED_ID] = element
               }}
               data-testid="device-group-ungrouped"
-              data-group-name={UNGROUPED_LABEL}
+              data-group-name={ungroupedLabel}
               onDragOver={(event) => {
                 if (dragDevice || dragGroup) event.preventDefault()
               }}
@@ -662,7 +664,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                 <button
                   type="button"
                   aria-expanded={!effectiveCollapsed(catalog, UNGROUPED_ID, ungroupedCount)}
-                  aria-label="展开或收起未分组"
+                  aria-label={t('devices.ungroupedToggle')}
                   onClick={() => toggleCollapse(UNGROUPED_ID, ungroupedCount)}
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 >
@@ -674,7 +676,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-[8px]" style={groupTone(DEFAULT_GROUP_COLOR)}>
                     <Folder className="size-3.5" aria-hidden />
                   </span>
-                  <span className="truncate text-body font-medium text-ink">{UNGROUPED_LABEL}</span>
+                  <span className="truncate text-body font-medium text-ink">{ungroupedLabel}</span>
                   <span className="tabular shrink-0 text-[11px] text-ink-3">{ungroupedCount}</span>
                 </button>
               </div>
@@ -689,15 +691,15 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
       {/* 新建/编辑分组 */}
       <Dialog open={groupDialog !== null} onOpenChange={(open) => !open && setGroupDialog(null)}>
         <DialogContent>
-          <DialogTitle>{groupDialog?.mode === 'create' ? '新建分组' : '编辑分组'}</DialogTitle>
+          <DialogTitle>{groupDialog?.mode === 'create' ? t('devices.newGroupTitle') : t('devices.editGroupTitle')}</DialogTitle>
           <DialogDescription>
-            {groupDialog?.mode === 'create' ? '设置分组名称、图标与颜色' : '修改分组名称、图标与颜色'}
+            {groupDialog?.mode === 'create' ? t('devices.newGroupDesc') : t('devices.editGroupDesc')}
           </DialogDescription>
           <Input
             className="mt-4"
             autoFocus
             maxLength={GROUP_NAME_MAX}
-            placeholder="分组名称"
+            placeholder={t('devices.groupNamePlaceholder')}
             value={groupDialog?.name ?? ''}
             onChange={(event) =>
               setGroupDialog((current) => (current ? { ...current, name: event.target.value } : current))
@@ -709,8 +711,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
               }
             }}
           />
-          <p className="mt-4 text-caption text-ink-3">图标</p>
-          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="分组图标">
+          <p className="mt-4 text-caption text-ink-3">{t('devices.iconLabel')}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('devices.groupIconGroup')}>
             {GROUP_ICON_OPTIONS.map((option) => {
               const OptionIcon = GROUP_ICONS[option.id]
               const selected = groupDialog?.icon === option.id
@@ -718,8 +720,8 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                 <button
                   key={option.id}
                   type="button"
-                  title={option.label}
-                  aria-label={option.label}
+                  title={t(option.labelKey)}
+                  aria-label={t(option.labelKey)}
                   aria-pressed={selected}
                   onClick={() =>
                     setGroupDialog((current) => (current ? { ...current, icon: option.id } : current))
@@ -734,15 +736,15 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
               )
             })}
           </div>
-          <p className="mt-4 text-caption text-ink-3">颜色</p>
-          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="分组颜色">
+          <p className="mt-4 text-caption text-ink-3">{t('devices.colorLabel')}</p>
+          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t('devices.groupColorGroup')}>
             {GROUP_COLOR_OPTIONS.map((color) => {
               const selected = groupDialog?.color === color
               return (
                 <button
                   key={color}
                   type="button"
-                  aria-label={`颜色 ${color}`}
+                  aria-label={t('devices.colorAria', { color })}
                   aria-pressed={selected}
                   onClick={() =>
                     setGroupDialog((current) => (current ? { ...current, color } : current))
@@ -758,7 +760,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setGroupDialog(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button
               type="button"
@@ -769,7 +771,7 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                 void submitGroup()
               }}
             >
-              保存
+              {t('common.save')}
             </Button>
           </div>
         </DialogContent>
@@ -778,15 +780,15 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
       {/* 重命名设备 */}
       <Dialog open={renameDialog !== null} onOpenChange={(open) => !open && setRenameDialog(null)}>
         <DialogContent>
-          <DialogTitle>重命名设备</DialogTitle>
+          <DialogTitle>{t('devices.renameDeviceTitle')}</DialogTitle>
           <DialogDescription>
-            {renameDialog?.officialName} · 留空则恢复官方名称
+            {t('devices.renameDeviceDesc', { official: renameDialog?.officialName ?? '' })}
           </DialogDescription>
           <Input
             className="mt-4"
             autoFocus
             maxLength={DEVICE_NAME_MAX}
-            placeholder={renameDialog?.officialName ?? '设备名称'}
+            placeholder={renameDialog?.officialName ?? t('devices.deviceNamePlaceholder')}
             value={renameDialog?.value ?? ''}
             onChange={(event) =>
               setRenameDialog((current) => (current ? { ...current, value: event.target.value } : current))
@@ -800,10 +802,10 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
           />
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setRenameDialog(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => { void submitRename() }}>
-              保存
+              {t('common.save')}
             </Button>
           </div>
         </DialogContent>
@@ -812,10 +814,10 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
       {/* 移动到分组 */}
       <Dialog open={moveDialog !== null} onOpenChange={(open) => !open && setMoveDialog(null)}>
         <DialogContent>
-          <DialogTitle>移动到分组</DialogTitle>
+          <DialogTitle>{t('devices.moveToGroupTitle')}</DialogTitle>
           <DialogDescription>{moveDialog?.name}</DialogDescription>
           <div className="mt-4 space-y-1.5">
-            {[...groups, { id: UNGROUPED_ID, name: UNGROUPED_LABEL, icon: 'folder' as const, color: DEFAULT_GROUP_COLOR, collapsed: null, createdAt: '', updatedAt: '' }].map((group) => {
+            {[...groups, { id: UNGROUPED_ID, name: ungroupedLabel, icon: 'folder' as const, color: DEFAULT_GROUP_COLOR, collapsed: null, createdAt: '', updatedAt: '' }].map((group) => {
               const Icon = GROUP_ICONS[group.icon]
               const targetId = group.id === UNGROUPED_ID ? null : group.id
               const active = (moveDialog?.groupId ?? null) === targetId
@@ -836,14 +838,14 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
                     <Icon className="size-3.5" aria-hidden />
                   </span>
                   <span className="truncate">{group.name}</span>
-                  {active && <Badge tone="success" className="ml-auto">当前</Badge>}
+                  {active && <Badge tone="success" className="ml-auto">{t('devices.currentBadge')}</Badge>}
                 </button>
               )
             })}
           </div>
           <div className="mt-4 flex justify-end">
             <Button type="button" size="sm" variant="ghost" onClick={() => setMoveDialog(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
           </div>
         </DialogContent>
@@ -852,16 +854,16 @@ export function DevicesPage({ onOpenDevice }: { onOpenDevice: (deviceKey: string
       {/* 删除分组确认 */}
       <Dialog open={deleteGroup !== null} onOpenChange={(open) => !open && setDeleteGroup(null)}>
         <DialogContent>
-          <DialogTitle>删除分组</DialogTitle>
+          <DialogTitle>{t('devices.deleteGroupTitle')}</DialogTitle>
           <DialogDescription>
-            删除「{deleteGroup?.name}」？组内设备将移至「{UNGROUPED_LABEL}」，自定义名称与顺序保留。
+            {t('devices.deleteGroupDesc', { name: deleteGroup?.name ?? '', group: ungroupedLabel })}
           </DialogDescription>
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setDeleteGroup(null)}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button type="button" size="sm" variant="danger" disabled={busy} onClick={() => { void confirmDeleteGroup() }}>
-              删除
+              {t('common.delete')}
             </Button>
           </div>
         </DialogContent>

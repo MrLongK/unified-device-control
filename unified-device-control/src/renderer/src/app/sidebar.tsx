@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { Keyboard, Mouse, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useHubStore } from '../state/hub-store'
 import { DEVICE_CONNECTION_META } from '../lib/hub-view'
-import { displayNameFor, groupNameFor } from '../lib/device-catalog'
+import { catalogGroupFor, displayNameFor } from '../lib/device-catalog'
+import { useI18n } from '../i18n'
 import { ROUTES, type RouteDef, type RouteId } from './routes'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
@@ -20,12 +21,13 @@ function RouteButton({
   verifiedHub: boolean
   onNavigate: (route: RouteId) => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   const Icon = item.icon
   return (
     <li>
       <button
         type="button"
-        title={expanded ? item.description : item.label}
+        title={expanded ? t(item.descriptionKey) : t(item.labelKey)}
         onClick={() => onNavigate(item.id)}
         className={cn(
           'group flex h-[38px] w-full items-center rounded-[10px] text-body transition-colors duration-150',
@@ -39,11 +41,11 @@ function RouteButton({
           className={cn('size-[17px] shrink-0', active ? 'text-accent' : 'text-ink-3 group-hover:text-ink-2')}
           strokeWidth={1.8}
         />
-        {expanded && <span className="truncate">{item.label}</span>}
+        {expanded && <span className="truncate">{t(item.labelKey)}</span>}
         {expanded && item.id === 'hub' && (
           <span
             className={cn('ml-auto size-1.5 rounded-full', verifiedHub ? 'bg-success' : 'bg-warning')}
-            title={verifiedHub ? '原厂 Hub 已核验' : '原厂 Hub 未核验'}
+            title={t(verifiedHub ? 'nav.hubVerified' : 'nav.hubUnverified')}
           />
         )}
       </button>
@@ -62,6 +64,7 @@ export function Sidebar({
   onToggle: () => void
   onNavigate: (route: RouteId) => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   const { hubs, showcase, catalog, activeDeviceKey, setActiveDeviceKey, loading } = useHubStore()
   const devices = useMemo(
     () => showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard'),
@@ -87,12 +90,12 @@ export function Sidebar({
         )}
       >
         {expanded && (
-          <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">导航</span>
+          <span className="pl-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">{t('nav.navigation')}</span>
         )}
         <button
           type="button"
-          aria-label={expanded ? '收起导航' : '展开导航'}
-          title={expanded ? '收起导航' : '展开导航'}
+          aria-label={t(expanded ? 'nav.collapse' : 'nav.expand')}
+          title={t(expanded ? 'nav.collapse' : 'nav.expand')}
           onClick={onToggle}
           className="flex size-8 items-center justify-center rounded-[9px] text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
         >
@@ -106,7 +109,7 @@ export function Sidebar({
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {expanded && (
-          <p className="px-3 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">工作区</p>
+          <p className="px-3 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">{t('nav.group.workspace')}</p>
         )}
         <ul className="space-y-1">
           {workspaceRoutes.map((item) => (
@@ -125,7 +128,7 @@ export function Sidebar({
 
         {expanded && (
           <div className="flex items-center justify-between px-3 pb-1.5">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">键鼠设备</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">{t('nav.keyboardMousePanel')}</p>
             <span className="text-[10px] text-ink-3">{devices.length}</span>
           </div>
         )}
@@ -133,11 +136,12 @@ export function Sidebar({
           {devices.map((item) => {
             const Icon = item.kind === 'keyboard' ? Keyboard : Mouse
             const meta = DEVICE_CONNECTION_META[item.connection]
+            const metaLabel = t(meta.labelKey)
             const active = item.key === activeDeviceKey
             const name = displayNameFor(catalog, item.modelId, item.displayName)
-            const groupName = groupNameFor(catalog, item.modelId)
+            const group = catalogGroupFor(catalog, item.modelId)
             // 悬停提示只显示名称与状态，不再前置品牌（官方名称已含品牌，自定义名称保持原样）
-            const tooltip = name + ' · ' + meta.label
+            const tooltip = name + ' · ' + metaLabel
             return (
               <li key={item.key}>
                 <button
@@ -175,11 +179,11 @@ export function Sidebar({
                         <span className="truncate text-caption font-medium text-ink">{name}</span>
                         <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] text-ink-3">
                           <StatusDot tone={meta.tone} />
-                          {meta.label}
+                          {metaLabel}
                         </span>
                       </span>
                       <span className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-ink-3">
-                        {groupName !== '未分组' ? groupName : item.hubName ?? ''}
+                        {group ? group.name : item.hubName ?? ''}
                       </span>
                     </span>
                   )}
@@ -189,7 +193,7 @@ export function Sidebar({
           })}
           {expanded && devices.length === 0 && (
             <li className="px-3 py-2 text-[11px] text-ink-3">
-              {loading ? '正在读取设备…' : '暂无鼠标或键盘设备'}
+              {loading ? t('nav.readingDevices') : t('nav.noDevices')}
             </li>
           )}
         </ul>
@@ -197,7 +201,7 @@ export function Sidebar({
         {expanded && legacyRoutes.length > 0 && (
           <>
             <p className="px-3 pb-1.5 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">
-              功能演示
+              {t('nav.group.legacy')}
             </p>
             <ul className="space-y-1">
               {legacyRoutes.map((item) => (
@@ -217,7 +221,7 @@ export function Sidebar({
         {expanded && systemRoutes.length > 0 && (
           <>
             <p className="px-3 pb-1.5 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">
-              系统
+              {t('nav.group.system')}
             </p>
             <ul className="space-y-1">
               {systemRoutes.map((item) => (

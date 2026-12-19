@@ -7,6 +7,8 @@ import { ThemeProvider, type ThemeMode } from './design-system/theme'
 import { DeviceStoreProvider } from './state/device-store'
 import { HubStoreProvider } from './state/hub-store'
 import { TooltipProvider } from './components/ui/tooltip'
+import { I18nProvider } from './i18n'
+import { useAppSettings } from './state/settings-store'
 
 const params = new URLSearchParams(window.location.search)
 const isCapture = params.get('capture') === '1'
@@ -14,19 +16,32 @@ if (isCapture) document.documentElement.classList.add('capture')
 const themeParam = params.get('theme')
 const forcedTheme = themeParam === 'light' || themeParam === 'dark' ? (themeParam as ThemeMode) : undefined
 
+/**
+ * 根组件：语言来自应用设置（settings.language，未就绪/失败时回退 zh-Hans）；
+ * 设置变化时 I18nProvider 即时切换，无需重载页面。
+ */
+function Root(): React.JSX.Element {
+  const { settings } = useAppSettings()
+  return (
+    <I18nProvider language={settings?.language}>
+      <DeviceStoreProvider>
+        <HubStoreProvider>
+          <App capture={isCapture} initialRoute={params.get('route')} />
+        </HubStoreProvider>
+      </DeviceStoreProvider>
+    </I18nProvider>
+  )
+}
+
 const container = document.getElementById('root')
-if (!container) throw new Error('缺少 #root 节点')
+if (!container) throw new Error('Missing #root element')
 
 createRoot(container).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
       <ThemeProvider forcedMode={forcedTheme === 'system' ? undefined : forcedTheme}>
         <TooltipProvider delayDuration={160}>
-          <DeviceStoreProvider>
-            <HubStoreProvider>
-              <App capture={isCapture} initialRoute={params.get('route')} />
-            </HubStoreProvider>
-          </DeviceStoreProvider>
+          <Root />
         </TooltipProvider>
       </ThemeProvider>
     </MotionConfig>

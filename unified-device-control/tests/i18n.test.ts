@@ -10,8 +10,10 @@ import {
   formatNumber,
   interpolate,
   isLanguage,
+  messageKeyFromText,
   normalizeLanguage,
   placeholderNames,
+  translateMessage,
 } from '../src/renderer/src/i18n/core'
 import { zhHans, type MessageKey } from '../src/renderer/src/i18n/dictionaries/zh-Hans'
 
@@ -101,5 +103,84 @@ describe('i18n 字典完整性（四语言）', () => {
     expect(formatNumber('ja', 1600)).toBe('1,600')
     expect(formatNumber('zh-Hans', 1600)).toBe('1,600')
     expect(formatNumber('en', 0.5, { style: 'percent' })).toBe('50%')
+  })
+})
+
+describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改主进程）', () => {
+  it('已知固定消息映射到 message.* 键，且 zh-Hans 译文与主进程原文逐字一致', () => {
+    const known: [string, MessageKey][] = [
+      ['已应用到设备', 'message.profile.applied'],
+      ['已保存，等待设备连接', 'message.profile.savedPending'],
+      ['已保存', 'message.profile.saved'],
+      ['回读不一致，已恢复原值', 'message.profile.mismatchRestored'],
+      ['能力未验证，无法写入', 'message.profile.notVerified'],
+      ['无法写入', 'message.profile.cannotWrite'],
+      ['同步失败，请重试', 'message.profile.syncFailed'],
+      ['已切换并应用到设备', 'message.profile.switchedApplied'],
+      ['已创建配置', 'message.profile.created'],
+      ['已重命名', 'message.profile.renamed'],
+      ['已复制配置', 'message.profile.duplicated'],
+      ['已删除配置', 'message.profile.deleted'],
+      ['已设为默认', 'message.profile.defaultSet'],
+      ['已恢复备份并应用到设备', 'message.profile.restoredApplied'],
+      ['取值不在允许范围', 'message.profile.valueOutOfRange'],
+      ['已创建分组', 'message.catalog.groupCreated'],
+      ['已保存分组', 'message.catalog.groupSaved'],
+      ['已删除分组，设备移至未分组', 'message.catalog.groupDeleted'],
+      ['已保存分组顺序', 'message.catalog.groupOrderSaved'],
+      ['已更新折叠状态', 'message.catalog.collapseSaved'],
+      ['已更新设备名称', 'message.catalog.deviceRenamed'],
+      ['已恢复官方名称', 'message.catalog.deviceNameCleared'],
+      ['已移动设备', 'message.catalog.deviceMoved'],
+      ['已保存设备顺序', 'message.catalog.deviceOrderSaved'],
+      ['分组名称已存在', 'message.catalog.groupNameDuplicate'],
+      ['分组不存在', 'message.catalog.groupNotFound'],
+    ]
+    for (const [text, key] of known) {
+      const hit = messageKeyFromText(text)
+      expect(hit?.key, text).toBe(key)
+      // 简体中文必须与主进程原文完全一致，保证既有 smoke 断言与界面不漂移
+      expect(createTranslator('zh-Hans')(key, hit?.vars), text).toBe(text)
+      // 其余语言必须给出该键的本地化文案（不等于中文原文，除品牌/单位外）
+      expect(createTranslator('en')(key, hit?.vars), text).not.toBe(text)
+    }
+  })
+
+  it('带数字参数的固定消息模式：提取参数并还原原文', () => {
+    const cases: [string, MessageKey, string][] = [
+      ['分组名称不能超过 16 个字符', 'message.catalog.groupNameTooLong', 'Group name cannot exceed 16 characters'],
+      ['分组数量不能超过 30 个', 'message.catalog.tooManyGroups', 'Cannot have more than 30 groups'],
+      ['设备名称不能超过 24 个字符', 'message.catalog.deviceNameTooLong', 'Device name cannot exceed 24 characters'],
+      ['配置名称不能超过 24 个字符', 'message.profile.nameTooLong', 'Profile name cannot exceed 24 characters'],
+    ]
+    for (const [text, key, enText] of cases) {
+      const hit = messageKeyFromText(text)
+      expect(hit?.key, text).toBe(key)
+      expect(createTranslator('zh-Hans')(key, hit?.vars), text).toBe(text)
+      expect(createTranslator('en')(key, hit?.vars), text).toBe(enText)
+    }
+  })
+
+  it('translateMessage：已知消息按当前语言本地化；未知消息原样回退；空值用 fallback', () => {
+    expect(translateMessage(createTranslator('en'), '已应用到设备')).toBe('Applied to device')
+    expect(translateMessage(createTranslator('zh-Hant'), '已创建配置')).toBe('已建立設定檔')
+    expect(translateMessage(createTranslator('ja'), '同步失败，请重试')).toBe('同期に失敗しました。再試行してください')
+    expect(translateMessage(createTranslator('zh-Hans'), '已移动设备')).toBe('已移动设备')
+    expect(translateMessage(createTranslator('en'), '设备不存在: hid:373b:1044:atk-rs7-rgb')).toBe('设备不存在: hid:373b:1044:atk-rs7-rgb')
+    expect(translateMessage(createTranslator('en'), '   已保存 ')).toBe('Saved')
+    expect(translateMessage(createTranslator('en'), null, 'fallback')).toBe('fallback')
+    expect(translateMessage(createTranslator('en'), '')).toBe('')
+    expect(messageKeyFromText('未知消息')).toBeNull()
+    expect(messageKeyFromText('')).toBeNull()
+  })
+
+  it('app.preloadUnavailable 已改为用户可理解文案（不再出现开发者术语）', () => {
+    expect(zhHans['app.preloadUnavailable']).toBe('应用初始化失败')
+    expect(createTranslator('zh-Hant')('app.preloadUnavailable')).toBe('應用程式初始化失敗')
+    expect(createTranslator('en')('app.preloadUnavailable')).toBe('App failed to initialize')
+    expect(createTranslator('ja')('app.preloadUnavailable')).toBe('アプリの初期化に失敗しました')
+    for (const language of LANGUAGES) {
+      expect(createTranslator(language)('app.preloadUnavailable')).not.toContain('preload')
+    }
   })
 })

@@ -15,6 +15,7 @@ import { Button } from '../components/ui/button'
 import { DEVICE_CONNECTION_META, DEVICE_KIND_LABEL, formatLastSeen } from '../lib/hub-view'
 import { customNameFor, displayNameFor, groupNameFor } from '../lib/device-catalog'
 import { useHubStore } from '../state/hub-store'
+import { useI18n, translateMessage } from '../i18n'
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
   return (
@@ -34,13 +35,14 @@ type RatePhase = 'idle' | 'reading' | 'applying' | 'ready' | 'verified' | 'pendi
 
 /** ATK RS7 RGB：选择档位后自动保存到当前配置并自动写入设备，回读确认；未连接时保存为待同步。 */
 function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.Element {
+  const { t } = useI18n()
   const api = window.deviceAPI
   const deviceKey = item.deviceKey ?? RS7_DEVICE_KEY
   const connected = item.connection === 'connected'
   const [rate, setRate] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [phase, setPhase] = useState<RatePhase>('idle')
-  const [message, setMessage] = useState('未读取')
+  const [message, setMessage] = useState(t('status.notRead'))
   const [detail, setDetail] = useState<string | null>(null)
 
   const activeValueOf = useCallback(
@@ -58,7 +60,7 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
 
   const load = useCallback(async (): Promise<void> => {
     setPhase('reading')
-    setMessage('读取中…')
+    setMessage(t('common.reading'))
     setDetail(null)
     try {
       let snapshot = await api.getProfilesSnapshot()
@@ -83,30 +85,30 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
       }
       if (syncResult && !syncResult.ok) {
         setPhase('failed')
-        setMessage(syncResult.message)
-        setDetail(syncResult.result?.message ?? null)
+        setMessage(translateMessage(t, syncResult.message))
+        setDetail(syncResult.result?.message ? translateMessage(t, syncResult.result.message) : null)
       } else if (!connected) {
         if (local.sync === 'pending') {
           setPhase('pending')
-          setMessage('等待设备连接')
+          setMessage(t('status.waitingConnection'))
         } else if (local.sync === 'failed') {
           setPhase('failed')
-          setMessage('同步失败')
+          setMessage(t('status.syncFailed'))
         } else {
           setPhase('idle')
-          setMessage('未连接')
+          setMessage(t('status.disconnected'))
         }
       } else {
         setPhase('ready')
-        setMessage('读取成功')
+        setMessage(t('status.readOk'))
       }
     } catch (error) {
       setRate(null)
       setPhase('failed')
-      setMessage('读取失败，请重试')
-      setDetail(error instanceof Error ? error.message : String(error))
+      setMessage(t('status.readFailedRetry'))
+      setDetail(translateMessage(t, error instanceof Error ? error.message : String(error)))
     }
-  }, [api, activeValueOf, connected, deviceKey])
+  }, [api, activeValueOf, connected, deviceKey, t])
 
   useEffect(() => {
     void load()
@@ -122,7 +124,7 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
     if (phase === 'reading' || phase === 'applying') return
     setSelected(hz)
     setPhase('applying')
-    setMessage('同步中…')
+    setMessage(t('status.syncing'))
     setDetail(null)
     try {
       const result = await api.setProfileValue({
@@ -134,30 +136,30 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
       if (result.ok) {
         if (connected) setRate(hz)
         setPhase(connected ? 'verified' : 'pending')
-        setMessage(result.message)
-        setDetail(result.result?.message ?? null)
+        setMessage(translateMessage(t, result.message))
+        setDetail(result.result?.message ? translateMessage(t, result.result.message) : null)
       } else {
         setPhase('failed')
-        setMessage(result.message)
-        setDetail(result.result?.message ?? null)
+        setMessage(translateMessage(t, result.message))
+        setDetail(result.result?.message ? translateMessage(t, result.result.message) : null)
         if (typeof result.result?.beforeValue === 'number') setRate(result.result.beforeValue)
       }
     } catch (error) {
       setPhase('failed')
-      setMessage('同步失败，请重试')
-      setDetail(error instanceof Error ? error.message : String(error))
+      setMessage(t('status.syncFailedRetry'))
+      setDetail(translateMessage(t, error instanceof Error ? error.message : String(error)))
     }
   }
 
   const busy = phase === 'reading' || phase === 'applying'
 
   return (
-    <SectionCard title="回报率" action={<Badge tone="success">写入已验证</Badge>}>
+    <SectionCard title={t('detail.rateTitle')} action={<Badge tone="success">{t('status.writeVerified')}</Badge>}>
       <div>
-        <p className="text-caption text-ink-3">当前</p>
+        <p className="text-caption text-ink-3">{t('common.current')}</p>
         <p className="mt-1 text-title font-semibold text-ink">{rate !== null ? `${rate} Hz` : '—'}</p>
       </div>
-      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="回报率档位">
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={t('detail.rateOptionsLabel')}>
         {RATE_OPTIONS.map((hz) => (
           <Button
             key={hz}
@@ -184,7 +186,7 @@ function KeyboardRateSection({ item }: { item: DeviceShowcaseItem }): React.JSX.
             void load()
           }}
         >
-          {phase === 'reading' ? '读取中…' : '刷新'}
+          {phase === 'reading' ? t('common.reading') : t('common.refresh')}
         </Button>
       </div>
       <p
@@ -210,37 +212,38 @@ type LightingPhase = 'idle' | 'reading' | 'ready' | 'failed'
 
 /** ATK RS7 RGB：灯光状态只读（模式名称与量纲未确认，不开放写入）。 */
 function KeyboardLightingSection({ item }: { item: DeviceShowcaseItem }): React.JSX.Element {
+  const { t } = useI18n()
   const api = window.deviceAPI
   const deviceKey = item.deviceKey
   const connected = item.connection === 'connected'
   const [state, setState] = useState<KeyboardLightingState | null>(null)
   const [phase, setPhase] = useState<LightingPhase>('idle')
-  const [message, setMessage] = useState('未读取')
+  const [message, setMessage] = useState(t('status.notRead'))
   const [detail, setDetail] = useState<string | null>(null)
 
   const load = useCallback(async (): Promise<void> => {
     if (!connected || !deviceKey) {
       setState(null)
       setPhase('idle')
-      setMessage('设备未连接')
+      setMessage(t('detail.deviceNotConnected'))
       setDetail(null)
       return
     }
     setPhase('reading')
-    setMessage('读取中…')
+    setMessage(t('common.reading'))
     setDetail(null)
     try {
       const next = await api.readKeyboardLighting(deviceKey)
       setState(next)
       setPhase('ready')
-      setMessage('读取成功')
+      setMessage(t('status.readOk'))
     } catch (error) {
       setState(null)
       setPhase('failed')
-      setMessage('读取失败，请重试')
-      setDetail(error instanceof Error ? error.message : String(error))
+      setMessage(t('status.readFailedRetry'))
+      setDetail(translateMessage(t, error instanceof Error ? error.message : String(error)))
     }
-  }, [api, connected, deviceKey])
+  }, [api, connected, deviceKey, t])
 
   useEffect(() => {
     void load()
@@ -252,35 +255,35 @@ function KeyboardLightingSection({ item }: { item: DeviceShowcaseItem }): React.
     : null
 
   return (
-    <SectionCard title="灯光（原始值）" action={<Badge tone="outline">只读</Badge>}>
+    <SectionCard title={t('detail.lightingTitle')} action={<Badge tone="outline">{t('status.readOnly')}</Badge>}>
       {state ? (
         <dl className="divide-y divide-line/70">
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">模式（原始值）</dt>
+            <dt className="text-caption text-ink-3">{t('detail.lightingModeRaw')}</dt>
             <dd className="tabular text-caption text-ink">{state.effect}</dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">速度（原始值）</dt>
+            <dt className="text-caption text-ink-3">{t('detail.lightingSpeedRaw')}</dt>
             <dd className="tabular text-caption text-ink">{state.speed}</dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">颜色</dt>
+            <dt className="text-caption text-ink-3">{t('detail.lightingColor')}</dt>
             <dd className="flex items-center gap-2 text-caption text-ink">
               <span className="inline-block size-3.5 rounded-[4px] border border-line" style={{ backgroundColor: colorHex ?? 'transparent' }} aria-hidden />
               <span className="tabular">{state.color.r}, {state.color.g}, {state.color.b}</span>
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-caption text-ink-3">亮度（原始值）</dt>
+            <dt className="text-caption text-ink-3">{t('detail.lightingBrightnessRaw')}</dt>
             <dd className="tabular text-caption text-ink">{state.brightness}</dd>
           </div>
         </dl>
       ) : (
-        <p className="text-caption text-ink-3">未读取</p>
+        <p className="text-caption text-ink-3">{t('detail.notRead')}</p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={!connected || busy} onClick={() => { void load() }}>
-          {phase === 'reading' ? '读取中…' : '读取'}
+          {phase === 'reading' ? t('common.reading') : t('common.read')}
         </Button>
       </div>
       <p
@@ -303,12 +306,14 @@ export function DeviceDetailPage({
   itemKey: string | null
   onNavigate: (route: RouteId) => void
 }): React.JSX.Element {
+  const { t, formatDate } = useI18n()
   const { hubs, showcase, catalog, loading, error, busyHubId, openHub, openHubExternal } = useHubStore()
   const devices = showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard')
   const item = (itemKey ? devices.find((candidate) => candidate.key === itemKey) : undefined) ?? devices[0] ?? null
   const customName = customNameFor(catalog, item?.modelId)
   const displayName = item ? displayNameFor(catalog, item.modelId, item.displayName) : ''
   const conflict = DEVICE_CONNECTION_META[item?.connection ?? 'disconnected']
+  const conflictLabel = t(conflict.labelKey)
   const hub = item?.hubId ? hubs.find((candidate) => candidate.id === item.hubId) ?? null : null
   const support = item?.modelId ? hub?.models.find((model) => model.modelId === item.modelId) ?? null : null
   const busy = !!item?.hubId && busyHubId === item.hubId
@@ -320,11 +325,11 @@ export function DeviceDetailPage({
 
   return (
     <PageShell
-      title="设备详情"
+      title={t('detail.title')}
       actions={
         <Button type="button" size="sm" variant="secondary" onClick={() => onNavigate('devices')}>
           <ArrowLeft className="size-3.5" aria-hidden />
-          返回
+          {t('common.back')}
         </Button>
       }
     >
@@ -340,9 +345,9 @@ export function DeviceDetailPage({
           <div className="h-[420px] animate-pulse rounded-card border border-line bg-surface-2/60 motion-reduce:animate-none" />
         </div>
       ) : !item ? (
-        <SectionCard title="未找到设备">
+        <SectionCard title={t('detail.notFoundTitle')}>
           <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate('devices')}>
-            返回设备首页
+            {t('detail.backHome')}
           </Button>
         </SectionCard>
       ) : (
@@ -350,16 +355,16 @@ export function DeviceDetailPage({
           <div className="space-y-5">
             <SectionCard
               title={displayName}
-              action={<Badge tone="outline">{DEVICE_KIND_LABEL[item.kind]}</Badge>}
+              action={<Badge tone="outline">{t(DEVICE_KIND_LABEL[item.kind])}</Badge>}
             >
               <div className="flex items-start justify-between gap-3">
                 <DeviceBrandLogo asset={item.brandLogo} brand={item.brand} />
-                <span className="text-[11px] text-ink-3">{item.hubName ?? '未登记原厂 Hub'}</span>
+                <span className="text-[11px] text-ink-3">{item.hubName ?? t('devices.card.unregisteredHub')}</span>
               </div>
               <DeviceProductVisual item={item} className="mt-4 h-[340px] p-6" imageClassName="max-h-[300px]" />
-              <div className="mt-4 flex flex-wrap items-center gap-2" title={conflict.hint}>
+              <div className="mt-4 flex flex-wrap items-center gap-2" title={t(conflict.hintKey)}>
                 <StatusDot tone={conflict.tone} />
-                <span className="text-caption font-medium text-ink">{conflict.label}</span>
+                <span className="text-caption font-medium text-ink">{conflictLabel}</span>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/70 pt-4">
                 <Button
@@ -370,10 +375,10 @@ export function DeviceDetailPage({
                   onClick={openHubForItem}
                 >
                   <ExternalLink className="size-3.5" aria-hidden />
-                  {busy ? '打开中…' : '打开原厂 Hub'}
+                  {busy ? t('detail.opening') : t('detail.openHub')}
                 </Button>
                 <Button type="button" size="sm" variant="ghost" onClick={() => onNavigate('profiles')}>
-                  配置中心
+                  {t('detail.profiles')}
                 </Button>
               </div>
             </SectionCard>
@@ -382,22 +387,22 @@ export function DeviceDetailPage({
           <div className="space-y-5">
             {item.modelId === RS7_MODEL_ID && <KeyboardRateSection item={item} />}
             {item.modelId === RS7_MODEL_ID && <KeyboardLightingSection item={item} />}
-            <SectionCard title="设备信息">
+            <SectionCard title={t('detail.infoTitle')}>
               <dl className="divide-y divide-line/70">
-                <InfoRow label="名称">{displayName}</InfoRow>
-                {customName && <InfoRow label="官方名称">{item.displayName}</InfoRow>}
-                <InfoRow label="品牌">{item.brand}</InfoRow>
-                <InfoRow label="类型">{DEVICE_KIND_LABEL[item.kind]}</InfoRow>
-                <InfoRow label="状态">
+                <InfoRow label={t('detail.name')}>{displayName}</InfoRow>
+                {customName && <InfoRow label={t('detail.officialName')}>{item.displayName}</InfoRow>}
+                <InfoRow label={t('detail.brand')}>{item.brand}</InfoRow>
+                <InfoRow label={t('detail.kind')}>{t(DEVICE_KIND_LABEL[item.kind])}</InfoRow>
+                <InfoRow label={t('detail.status')}>
                   <span className="inline-flex items-center gap-2">
                     <StatusDot tone={conflict.tone} />
-                    {conflict.label}
+                    {conflictLabel}
                   </span>
                 </InfoRow>
-                <InfoRow label="连接方式">{support?.connection ?? '—'}</InfoRow>
-                <InfoRow label="分组">{groupNameFor(catalog, item.modelId)}</InfoRow>
-                <InfoRow label="原厂 Hub">{item.hubName ?? '未登记'}</InfoRow>
-                {item.lastSeenAt && <InfoRow label="上次发现">{formatLastSeen(item.lastSeenAt)}</InfoRow>}
+                <InfoRow label={t('detail.connection')}>{support?.connection ?? '—'}</InfoRow>
+                <InfoRow label={t('detail.group')}>{groupNameFor(catalog, item.modelId, t('devices.ungrouped'))}</InfoRow>
+                <InfoRow label={t('detail.hub')}>{item.hubName ?? t('detail.unregisteredHub')}</InfoRow>
+                {item.lastSeenAt && <InfoRow label={t('detail.lastSeen')}>{formatLastSeen(item.lastSeenAt, formatDate)}</InfoRow>}
               </dl>
             </SectionCard>
           </div>

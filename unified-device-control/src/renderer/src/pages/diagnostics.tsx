@@ -9,14 +9,16 @@ import { SectionCard } from '../components/app/section-card'
 import { ParameterRow } from '../components/app/parameter-row'
 import { useDeviceStore } from '../state/device-store'
 import type { HidDiagnosticsSnapshot, HidDiscoverySnapshot, MockScenario } from '@shared/contracts'
+import { useI18n, type MessageKey } from '../i18n'
 
-const SCENARIOS: { id: MockScenario; label: string; hint: string }[] = [
-  { id: 'ok', label: '正常', hint: '写入成功并回读一致' },
-  { id: 'mismatch', label: '回读不一致', hint: '演示失败态与保留确认值' },
-  { id: 'timeout', label: '响应超时', hint: '演示错误码与重试策略' },
+const SCENARIOS: { id: MockScenario; labelKey: MessageKey; hintKey: MessageKey }[] = [
+  { id: 'ok', labelKey: 'diag.scenario.ok', hintKey: 'diag.scenario.okHint' },
+  { id: 'mismatch', labelKey: 'diag.scenario.mismatch', hintKey: 'diag.scenario.mismatchHint' },
+  { id: 'timeout', labelKey: 'diag.scenario.timeout', hintKey: 'diag.scenario.timeoutHint' },
 ]
 
 export function DiagnosticsPage(): React.JSX.Element {
+  const { t, formatDate } = useI18n()
   const { devices, scenario, setScenario, setDeviceConnected } = useDeviceStore()
   const [diagnostics, setDiagnostics] = useState<HidDiagnosticsSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
@@ -44,7 +46,14 @@ export function DiagnosticsPage(): React.JSX.Element {
     refresh()
     refreshDiscovery()
     const unsubscribe = window.deviceAPI.onHidChanged((event) => {
-      setLastHidEvent(`${event.reason === 'added' ? '新增' : '移除'} ${event.deviceKeys.length} 个设备（${event.at.slice(11, 19)}）`)
+      const count = event.deviceKeys.length
+      setLastHidEvent(
+        t('diag.hidEvent', {
+          action: event.reason === 'added' ? t('diag.hidAdded') : t('diag.hidRemoved'),
+          count,
+          time: event.at.slice(11, 19),
+        }),
+      )
       refreshDiscovery()
     })
     return unsubscribe
@@ -52,24 +61,24 @@ export function DiagnosticsPage(): React.JSX.Element {
 
   return (
     <PageShell
-      title="诊断"
+      title={t('diag.title')}
       actions={
         <Button size="sm" variant="secondary" onClick={refresh} disabled={loading}>
           <RotateCcw className="size-3.5" />
-          {loading ? '刷新中…' : '刷新'}
+          {loading ? t('common.refreshing') : t('common.refresh')}
         </Button>
       }
     >
       <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 space-y-5 xl:col-span-9">
           <SectionCard
-            title="设备扫描"
+            title={t('diag.deviceScan')}
             action={
               <div className="flex items-center gap-2">
-                <Badge tone="success">只读</Badge>
+                <Badge tone="success">{t('diag.readOnly')}</Badge>
                 <Button size="sm" variant="secondary" onClick={refreshDiscovery} disabled={discoveryLoading}>
                   <RotateCcw className="size-3.5" />
-                  {discoveryLoading ? '扫描中…' : '扫描'}
+                  {discoveryLoading ? t('common.scanning') : t('common.scan')}
                 </Button>
               </div>
             }
@@ -78,9 +87,9 @@ export function DiagnosticsPage(): React.JSX.Element {
               <>
                 <div className="grid grid-cols-3 gap-3">
                   {[
-                    ['设备', String(discovery.deviceCount)],
-                    ['接口', String(discovery.interfaceCount)],
-                    ['已锁定', String(discovery.locks.length)],
+                    [t('diag.devices'), String(discovery.deviceCount)],
+                    [t('diag.interfaces'), String(discovery.interfaceCount)],
+                    [t('diag.locked'), String(discovery.locks.length)],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-[12px] border border-line/80 bg-surface-2/60 px-3 py-2">
                       <p className="text-[11px] text-ink-3">{label}</p>
@@ -95,8 +104,8 @@ export function DiagnosticsPage(): React.JSX.Element {
                         <span className="tabular shrink-0 font-mono text-[11px] text-ink-3">
                           0x{device.vendorId.toString(16).padStart(4, '0')}:0x{device.productId.toString(16).padStart(4, '0')}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-caption text-ink">{device.product ?? device.manufacturer ?? '未命名设备'}</span>
-                        <Badge tone="neutral">{device.interfaceCount} 接口</Badge>
+                        <span className="min-w-0 flex-1 truncate text-caption text-ink">{device.product ?? device.manufacturer ?? t('diag.unnamedDevice')}</span>
+                        <Badge tone="neutral">{t('diag.interfaceCount', { count: device.interfaceCount })}</Badge>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[10px] text-ink-3">{device.deviceKey}</span>
@@ -108,24 +117,24 @@ export function DiagnosticsPage(): React.JSX.Element {
                       </div>
                     </li>
                   ))}
-                  {discovery.devices.length === 0 && <li className="px-3 py-6 text-center text-caption text-ink-3">未发现设备</li>}
+                  {discovery.devices.length === 0 && <li className="px-3 py-6 text-center text-caption text-ink-3">{t('diag.noDevices')}</li>}
                 </ul>
                 {discovery.warnings.length > 0 && (
                   <p className="mt-2 text-[11px] text-warning">{discovery.warnings.join('；')}</p>
                 )}
                 <p className="mt-2 text-[11px] text-ink-3">
-                  快照 {new Date(discovery.capturedAt).toLocaleString('zh-CN')} · 每 4s 轮询。
-                  {lastHidEvent ? ` 最近事件：${lastHidEvent}` : ''}
+                  {t('diag.snapshotLine', { time: formatDate(discovery.capturedAt) })}
+                  {lastHidEvent ? ` ${t('diag.lastEvent', { event: lastHidEvent })}` : ''}
                 </p>
               </>
             ) : (
-              <p className="text-caption text-ink-3">正在扫描…</p>
+              <p className="text-caption text-ink-3">{t('diag.scanningDots')}</p>
             )}
           </SectionCard>
 
           <SectionCard
-            title="诊断信息"
-            action={<Badge tone="neutral">{diagnostics ? `${diagnostics.interfaceCount} 个接口` : '读取中'}</Badge>}
+            title={t('diag.diagnosticsTitle')}
+            action={<Badge tone="neutral">{diagnostics ? t('diag.interfaceCountBadge', { count: diagnostics.interfaceCount }) : t('diag.reading')}</Badge>}
           >
             {diagnostics ? (
               <>
@@ -134,7 +143,7 @@ export function DiagnosticsPage(): React.JSX.Element {
                     ['Electron', diagnostics.runtime.electron],
                     ['Node', diagnostics.runtime.node],
                     ['node-hid', diagnostics.transport.version],
-                    ['平台', `${diagnostics.runtime.platform}/${diagnostics.runtime.arch}`],
+                    [t('diag.platform'), `${diagnostics.runtime.platform}/${diagnostics.runtime.arch}`],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-[12px] border border-line/80 bg-surface-2/60 px-3 py-2">
                       <p className="text-[11px] text-ink-3">{label}</p>
@@ -148,26 +157,26 @@ export function DiagnosticsPage(): React.JSX.Element {
                       <span className="tabular shrink-0 font-mono text-[11px] text-ink-3">
                         0x{item.vendorId.toString(16).padStart(4, '0')}:0x{item.productId.toString(16).padStart(4, '0')}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-ink">{item.product ?? item.manufacturer ?? '未命名接口'}</span>
+                      <span className="min-w-0 flex-1 truncate text-ink">{item.product ?? item.manufacturer ?? t('diag.unnamedInterface')}</span>
                       <span className="tabular shrink-0 text-[11px] text-ink-3">usage {item.usagePage ?? '?'}:{item.usage ?? '?'}</span>
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-[11px] text-ink-3">快照 {new Date(diagnostics.capturedAt).toLocaleString('zh-CN')}</p>
+                <p className="mt-2 text-[11px] text-ink-3">{t('diag.snapshotOnly', { time: formatDate(diagnostics.capturedAt) })}</p>
               </>
             ) : (
-              <p className="text-caption text-ink-3">正在读取…</p>
+              <p className="text-caption text-ink-3">{t('diag.readingDots')}</p>
             )}
           </SectionCard>
 
-          <SectionCard title="演示控制" action={<Badge tone="neutral">演示</Badge>}>
-            <p className="mb-2 text-caption text-ink-3">仅影响演示页的写入结果与设备连接状态。</p>
+          <SectionCard title={t('diag.demoControl')} action={<Badge tone="neutral">{t('diag.demoBadge')}</Badge>}>
+            <p className="mb-2 text-caption text-ink-3">{t('diag.demoNote')}</p>
             <Tabs value={scenario} onValueChange={(value) => void setScenario(value as MockScenario)}>
               <Segmented className="mb-3">
-                {SCENARIOS.map((item) => <SegmentedItem key={item.id} value={item.id}>{item.label}</SegmentedItem>)}
+                {SCENARIOS.map((item) => <SegmentedItem key={item.id} value={item.id}>{t(item.labelKey)}</SegmentedItem>)}
               </Segmented>
             </Tabs>
-            <p className="mb-3 text-caption text-ink-3">{SCENARIOS.find((item) => item.id === scenario)?.hint}</p>
+            <p className="mb-3 text-caption text-ink-3">{t(SCENARIOS.find((item) => item.id === scenario)?.hintKey ?? 'diag.scenario.okHint')}</p>
             {devices.map((device) => (
               <ParameterRow
                 key={device.deviceKey}

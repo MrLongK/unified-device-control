@@ -5,9 +5,11 @@ import { DEVICE_CONNECTION_META, HUB_PHASE_META, hubDisplayName } from '../lib/h
 import { displayNameFor } from '../lib/device-catalog'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
+import { useI18n } from '../i18n'
 
 export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): React.JSX.Element {
   const { resolved, toggle } = useTheme()
+  const { t } = useI18n()
   const {
     error,
     actionError,
@@ -24,6 +26,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
 
   const activeDevice = showcase.find((item) => item.key === activeDeviceKey) ?? showcase[0] ?? null
   const activeConnection = activeDevice ? DEVICE_CONNECTION_META[activeDevice.connection] : null
+  const connectionLabel = activeConnection ? t(activeConnection.labelKey) : ''
   const activeName = activeDevice ? displayNameFor(catalog, activeDevice.modelId, activeDevice.displayName) : ''
   const targetHub =
     hubs.find((hub) => hub.id === (activeDevice?.hubId ?? hubState?.hubId)) ??
@@ -34,7 +37,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
   const phase = hubState?.phase ?? 'idle'
   const isActiveHub = Boolean(targetHub && hubState?.hubId === targetHub.id)
   const phaseMeta = HUB_PHASE_META[phase]
-  const phaseLabel = isActiveHub ? phaseMeta.label : '未打开'
+  const phaseLabel = isActiveHub ? t(phaseMeta.labelKey) : t('status.hubIdle')
   const phaseTone = isActiveHub ? phaseMeta.tone : 'neutral'
   const isLoadingHub = isActiveHub && phase === 'loading'
   const host = (hubState?.url ?? targetHub?.origin ?? '')
@@ -45,7 +48,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
     ? storeError
     : targetHub
       ? hubDisplayName(targetHub) + ' · ' + phaseLabel
-      : '原厂 Hub 未登记'
+      : t('titlebar.unregisteredHub')
   const busy = Boolean(targetHub && busyHubId === targetHub.id)
 
   const reloadHub = (): void => {
@@ -97,7 +100,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
             </span>
             <span className="flex shrink-0 items-center gap-1 text-[10px] text-ink-3">
               <StatusDot tone={activeConnection.tone} />
-              {activeConnection.label}
+              {connectionLabel}
             </span>
           </div>
         )}
@@ -124,8 +127,8 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
       <div className="no-drag flex flex-1 items-center justify-end gap-0.5">
         <button
           type="button"
-          aria-label="打开或重新载入原厂 Hub"
-          title="打开或重新载入原厂 Hub"
+          aria-label={t('titlebar.reloadHub')}
+          title={t('titlebar.reloadHub')}
           disabled={!targetHub || busy}
           onClick={reloadHub}
           className={barButtonClass}
@@ -134,21 +137,21 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
         </button>
         <button
           type="button"
-          aria-label="在系统浏览器打开原厂 Hub"
-          title="在系统浏览器打开原厂 Hub"
+          aria-label={t('titlebar.openHubInBrowser')}
+          title={t('titlebar.openHubInBrowser')}
           disabled={!targetHub || busy}
           onClick={openExternal}
           className={barButtonClass}
         >
           <ExternalLink className="size-[15px]" strokeWidth={1.8} />
         </button>
-        <button type="button" aria-label="切换主题" title="切换浅色 / 深色主题" onClick={toggle} className={barButtonClass}>
+        <button type="button" aria-label={t('titlebar.toggleTheme')} title={t('titlebar.toggleThemeHint')} onClick={toggle} className={barButtonClass}>
           {resolved === 'dark' ? <Sun className="size-[16px]" strokeWidth={1.8} /> : <Moon className="size-[16px]" strokeWidth={1.8} />}
         </button>
         <button
           type="button"
-          aria-label="设置与诊断"
-          title="设置与诊断"
+          aria-label={t('titlebar.settings')}
+          title={t('titlebar.settings')}
           onClick={onOpenSettings}
           className={barButtonClass}
         >
@@ -157,7 +160,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
         <span className="mx-1 h-4 w-px bg-line/80" />
         <button
           type="button"
-          aria-label="最小化"
+          aria-label={t('titlebar.minimize')}
           onClick={() => call('minimize')}
           className="flex h-8 w-9 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
         >
@@ -165,7 +168,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
         </button>
         <button
           type="button"
-          aria-label="最大化或还原"
+          aria-label={t('titlebar.maximize')}
           onClick={() => call('toggleMaximize')}
           className="flex h-8 w-9 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
         >
@@ -173,7 +176,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }): Re
         </button>
         <button
           type="button"
-          aria-label="关闭"
+          aria-label={t('titlebar.close')}
           onClick={() => call('close')}
           className="flex h-8 w-9 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-danger hover:text-white"
         >

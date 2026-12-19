@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useI18n } from '../i18n'
 import type { CatalogSnapshot, DeviceShowcaseItem, HidDeviceSummary, HubEntry, HubViewState, IdentityResult } from '@shared/contracts'
 
 interface HubStoreValue {
@@ -30,6 +31,7 @@ function messageOf(error: unknown): string {
 }
 
 export function HubStoreProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const { t } = useI18n()
   const [hubs, setHubs] = useState<HubEntry[]>([])
   const [hubState, setHubState] = useState<HubViewState | null>(null)
   const [identities, setIdentities] = useState<IdentityResult[]>([])
@@ -68,7 +70,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!api) {
-      setError('preload API 不可用')
+      setError(t('app.preloadUnavailable'))
       setLoading(false)
       return
     }
@@ -83,7 +85,7 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
     } finally {
       setLoading(false)
     }
-  }, [api, refreshLive])
+  }, [api, refreshLive, t])
 
   const refreshIdentity = useCallback(async (): Promise<void> => {
     try {
@@ -238,6 +240,6 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
 
 export function useHubStore(): HubStoreValue {
   const value = useContext(HubStoreContext)
-  if (!value) throw new Error('useHubStore 必须在 HubStoreProvider 内使用')
+  if (!value) throw new Error('useHubStore must be used within HubStoreProvider')
   return value
 }

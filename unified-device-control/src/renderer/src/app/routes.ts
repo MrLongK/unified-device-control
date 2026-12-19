@@ -1,26 +1,27 @@
 import { Activity, Boxes, Globe, Keyboard, Layers, LayoutGrid, Mouse, Settings2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import type { MessageKey } from '../i18n/core'
 
 export type RouteId = 'devices' | 'device' | 'library' | 'hub' | 'mouse' | 'keyboard' | 'profiles' | 'settings' | 'diagnostics'
 
 export interface RouteDef {
   id: RouteId
-  label: string
-  description: string
+  labelKey: MessageKey
+  descriptionKey: MessageKey
   icon: LucideIcon
   group: 'workspace' | 'legacy' | 'system' | 'hidden'
 }
 
 export const ROUTES: RouteDef[] = [
-  { id: 'devices', label: '设备', description: '我的设备', icon: LayoutGrid, group: 'workspace' },
-  { id: 'library', label: '设备库', description: '设备与兼容性', icon: Boxes, group: 'workspace' },
-  { id: 'hub', label: '原厂 Hub', description: '原厂官方入口', icon: Globe, group: 'workspace' },
-  { id: 'profiles', label: '配置中心', description: '每设备配置档案', icon: Layers, group: 'workspace' },
-  { id: 'device', label: '设备详情', description: '设备详情', icon: Mouse, group: 'hidden' },
-  { id: 'mouse', label: '鼠标控制', description: '演示数据', icon: Mouse, group: 'legacy' },
-  { id: 'keyboard', label: '磁轴键盘', description: '演示数据', icon: Keyboard, group: 'legacy' },
-  { id: 'settings', label: '设置', description: '外观与启动', icon: Settings2, group: 'system' },
-  { id: 'diagnostics', label: '诊断', description: '设备扫描与诊断', icon: Activity, group: 'system' },
+  { id: 'devices', labelKey: 'nav.devices', descriptionKey: 'nav.devicesDescription', icon: LayoutGrid, group: 'workspace' },
+  { id: 'library', labelKey: 'nav.library', descriptionKey: 'nav.libraryDescription', icon: Boxes, group: 'workspace' },
+  { id: 'hub', labelKey: 'nav.hub', descriptionKey: 'nav.hubDescription', icon: Globe, group: 'workspace' },
+  { id: 'profiles', labelKey: 'nav.profiles', descriptionKey: 'nav.profilesDescription', icon: Layers, group: 'workspace' },
+  { id: 'device', labelKey: 'nav.deviceDetail', descriptionKey: 'nav.deviceDetail', icon: Mouse, group: 'hidden' },
+  { id: 'mouse', labelKey: 'nav.mouse', descriptionKey: 'nav.mouseDescription', icon: Mouse, group: 'legacy' },
+  { id: 'keyboard', labelKey: 'nav.keyboard', descriptionKey: 'nav.keyboardDescription', icon: Keyboard, group: 'legacy' },
+  { id: 'settings', labelKey: 'nav.settings', descriptionKey: 'nav.settingsDescription', icon: Settings2, group: 'system' },
+  { id: 'diagnostics', labelKey: 'nav.diagnostics', descriptionKey: 'nav.diagnosticsDescription', icon: Activity, group: 'system' },
 ]
 
 export const ROUTE_MAP: Record<RouteId, RouteDef> = ROUTES.reduce(
@@ -28,10 +29,10 @@ export const ROUTE_MAP: Record<RouteId, RouteDef> = ROUTES.reduce(
   {} as Record<RouteId, RouteDef>,
 )
 
-export const ROUTE_GROUPS: { id: Exclude<RouteDef['group'], 'hidden'>; label: string }[] = [
-  { id: 'workspace', label: '工作区' },
-  { id: 'legacy', label: '功能演示' },
-  { id: 'system', label: '系统' },
+export const ROUTE_GROUPS: { id: Exclude<RouteDef['group'], 'hidden'>; labelKey: MessageKey }[] = [
+  { id: 'workspace', labelKey: 'nav.group.workspace' },
+  { id: 'legacy', labelKey: 'nav.group.legacy' },
+  { id: 'system', labelKey: 'nav.group.system' },
 ]
 
 export function isRouteId(value: string | null | undefined): value is RouteId {

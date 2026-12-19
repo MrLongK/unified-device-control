@@ -3,19 +3,41 @@ import type {
   Capability,
   CapabilityId,
   DeviceSummary,
+  ErrorCode,
   MockScenario,
   WriteAndVerifyResult,
 } from '@shared/contracts'
+import type { MessageKey } from '../i18n/core'
+import { useI18n } from '../i18n'
 
 export type WritePhase = 'idle' | 'pending' | 'success' | 'mismatch' | 'error'
 
+/** 演示页写入反馈：文案由字典键（titleKey/detailKey）或动态文本（titleText/detailText）组成，由 WriteBar 按当前语言渲染。 */
 export interface WriteFeedback {
   phase: WritePhase
-  title: string
-  detail: string
+  titleKey?: MessageKey
+  titleVars?: Record<string, string | number>
+  titleText?: string
+  detailKey?: MessageKey
+  detailVars?: Record<string, string | number>
+  detailText?: string
 }
 
-const IDLE: WriteFeedback = { phase: 'idle', title: '尚未写入', detail: '改动尚未提交到设备' }
+const IDLE: WriteFeedback = {
+  phase: 'idle',
+  titleKey: 'demo.feedback.idleTitle',
+  detailKey: 'demo.feedback.idleDetail',
+}
+
+const ERROR_KEY: Record<ErrorCode, MessageKey> = {
+  DEVICE_NOT_FOUND: 'error.DEVICE_NOT_FOUND',
+  DEVICE_AMBIGUOUS: 'error.DEVICE_AMBIGUOUS',
+  DEVICE_NOT_VERIFIED: 'error.DEVICE_NOT_VERIFIED',
+  INTERFACE_BUSY: 'error.INTERFACE_BUSY',
+  PROTOCOL_TIMEOUT: 'error.PROTOCOL_TIMEOUT',
+  WRITE_REJECTED: 'error.WRITE_REJECTED',
+  READBACK_MISMATCH: 'error.READBACK_MISMATCH',
+}
 
 export type ValueMap = Record<string, number | boolean | string>
 
@@ -64,17 +86,23 @@ function feedbackFor(results: WriteAndVerifyResult[]): WriteFeedback {
   if (!failed) {
     return {
       phase: 'success',
-      title: `${results.length} 项写入并回读一致`,
-      detail: results.map((result) => result.readbackValue !== undefined ? String(result.readbackValue) : '').join(' / '),
+      titleKey: 'demo.feedback.verified',
+      titleVars: { count: results.length },
+      detailText: results.map((result) => result.readbackValue !== undefined ? String(result.readbackValue) : '').join(' / '),
     }
   }
   if (failed.status === 'mismatch') {
-    return { phase: 'mismatch', title: '回读不一致', detail: failed.message }
+    return { phase: 'mismatch', titleKey: 'demo.feedback.mismatchTitle', detailText: failed.message }
   }
-  return { phase: 'error', title: failed.errorCode ?? '写入失败', detail: failed.message }
+  return {
+    phase: 'error',
+    titleKey: failed.errorCode ? ERROR_KEY[failed.errorCode] ?? 'demo.feedback.writeFailed' : 'demo.feedback.writeFailed',
+    detailText: failed.message,
+  }
 }
 
 export function DeviceStoreProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const { t } = useI18n()
   const [devices, setDevices] = useState<DeviceSummary[]>([])
   const [capabilities, setCapabilities] = useState<Record<string, Capability[]>>({})
   const [values, setValues] = useState<ValueMap>({})
@@ -87,12 +115,13 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
   const [keyboardFeedback, setKeyboardFeedback] = useState<WriteFeedback>(IDLE)
   const initialisedDrafts = useRef(false)
   const inFlight = useRef<Promise<void> | null>(null)
+  const preloadError = t('app.preloadUnavailable')
 
   const api = window.deviceAPI
 
   const refresh = useCallback(async () => {
     if (!api) {
-      setError('preload API 不可用')
+      setError(preloadError)
       setLoading(false)
       return
     }
@@ -126,19 +155,19 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
         setCapabilities(caps)
         setValues(nextValues)
         setError(null)
-      if (!initialisedDrafts.current) {
-        initialisedDrafts.current = true
-        const mouse = nextDevices.find((device) => device.kind === 'mouse')
-        const keyboard = nextDevices.find((device) => device.kind === 'keyboard')
-        const dpi = mouse ? nextValues[valueKey(mouse.deviceKey, 'mouse.dpi')] : undefined
-        const polling = mouse ? nextValues[valueKey(mouse.deviceKey, 'mouse.polling_rate')] : undefined
-        const actuation = keyboard ? nextValues[valueKey(keyboard.deviceKey, 'keyboard.actuation')] : undefined
-        const rapid = keyboard ? nextValues[valueKey(keyboard.deviceKey, 'keyboard.rapid_trigger')] : undefined
-        if (typeof dpi === 'number') setMouseDraftState((draft) => ({ ...draft, dpi }))
-        if (typeof polling === 'number') setMouseDraftState((draft) => ({ ...draft, polling }))
-        if (typeof actuation === 'number') setKeyboardDraftState((draft) => ({ ...draft, actuation }))
-        if (typeof rapid === 'boolean') setKeyboardDraftState((draft) => ({ ...draft, rapidTrigger: rapid }))
-      }
+        if (!initialisedDrafts.current) {
+          initialisedDrafts.current = true
+          const mouse = nextDevices.find((device) => device.kind === 'mouse')
+          const keyboard = nextDevices.find((device) => device.kind === 'keyboard')
+          const dpi = mouse ? nextValues[valueKey(mouse.deviceKey, 'mouse.dpi')] : undefined
+          const polling = mouse ? nextValues[valueKey(mouse.deviceKey, 'mouse.polling_rate')] : undefined
+          const actuation = keyboard ? nextValues[valueKey(keyboard.deviceKey, 'keyboard.actuation')] : undefined
+          const rapid = keyboard ? nextValues[valueKey(keyboard.deviceKey, 'keyboard.rapid_trigger')] : undefined
+          if (typeof dpi === 'number') setMouseDraftState((draft) => ({ ...draft, dpi }))
+          if (typeof polling === 'number') setMouseDraftState((draft) => ({ ...draft, polling }))
+          if (typeof actuation === 'number') setKeyboardDraftState((draft) => ({ ...draft, actuation }))
+          if (typeof rapid === 'boolean') setKeyboardDraftState((draft) => ({ ...draft, rapidTrigger: rapid }))
+        }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
@@ -149,7 +178,7 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
       inFlight.current = null
     })
     await inFlight.current
-  }, [api])
+  }, [api, preloadError])
 
   useEffect(() => {
     void refresh()
@@ -169,18 +198,18 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
 
   const write = useCallback(
     async (deviceKey: string, capabilityId: CapabilityId, value: number | boolean): Promise<WriteAndVerifyResult> => {
-      if (!api) throw new Error('preload API 不可用')
+      if (!api) throw new Error(preloadError)
       return api.writeCapability({ deviceKey, capabilityId, value })
     },
-    [api],
+    [api, preloadError],
   )
 
   const applyMouse = useCallback(async () => {
     if (!mouseKey) {
-      setMouseFeedback({ phase: 'error', title: 'DEVICE_NOT_FOUND', detail: '没有可用的鼠标设备' })
+      setMouseFeedback({ phase: 'error', titleKey: 'error.DEVICE_NOT_FOUND', detailKey: 'app.noMouseDevice' })
       return
     }
-    setMouseFeedback({ phase: 'pending', title: '正在写入', detail: 'DPI → 回报率，等待回读…' })
+    setMouseFeedback({ phase: 'pending', titleKey: 'demo.feedback.pendingTitle', detailKey: 'demo.feedback.mousePendingDetail' })
     try {
       const results = [
         await write(mouseKey, 'mouse.dpi', mouseDraft.dpi),
@@ -188,16 +217,16 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
       ]
       setMouseFeedback(feedbackFor(results))
     } catch (cause) {
-      setMouseFeedback({ phase: 'error', title: '写入失败', detail: cause instanceof Error ? cause.message : String(cause) })
+      setMouseFeedback({ phase: 'error', titleKey: 'demo.feedback.writeFailed', detailText: cause instanceof Error ? cause.message : String(cause) })
     }
   }, [mouseKey, mouseDraft, write])
 
   const applyKeyboard = useCallback(async () => {
     if (!keyboardKey) {
-      setKeyboardFeedback({ phase: 'error', title: 'DEVICE_NOT_FOUND', detail: '没有可用的键盘设备' })
+      setKeyboardFeedback({ phase: 'error', titleKey: 'error.DEVICE_NOT_FOUND', detailKey: 'app.noKeyboardDevice' })
       return
     }
-    setKeyboardFeedback({ phase: 'pending', title: '正在写入', detail: '触发点 → 快速触发，等待回读…' })
+    setKeyboardFeedback({ phase: 'pending', titleKey: 'demo.feedback.pendingTitle', detailKey: 'demo.feedback.keyboardPendingDetail' })
     try {
       const results = [
         await write(keyboardKey, 'keyboard.actuation', keyboardDraft.actuation),
@@ -205,7 +234,7 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
       ]
       setKeyboardFeedback(feedbackFor(results))
     } catch (cause) {
-      setKeyboardFeedback({ phase: 'error', title: '写入失败', detail: cause instanceof Error ? cause.message : String(cause) })
+      setKeyboardFeedback({ phase: 'error', titleKey: 'demo.feedback.writeFailed', detailText: cause instanceof Error ? cause.message : String(cause) })
     }
   }, [keyboardKey, keyboardDraft, write])
 
@@ -223,12 +252,12 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
 
   const setMouseDraft = useCallback((patch: Partial<MouseDraft>) => {
     setMouseDraftState((draft) => ({ ...draft, ...patch }))
-    setMouseFeedback({ phase: 'idle', title: '有未应用的改动', detail: '应用后需要回读验证才算完成' })
+    setMouseFeedback({ phase: 'idle', titleKey: 'demo.feedback.changedTitle', detailKey: 'demo.feedback.changedDetail' })
   }, [])
 
   const setKeyboardDraft = useCallback((patch: Partial<KeyboardDraft>) => {
     setKeyboardDraftState((draft) => ({ ...draft, ...patch }))
-    setKeyboardFeedback({ phase: 'idle', title: '有未应用的改动', detail: '应用后需要回读验证才算完成' })
+    setKeyboardFeedback({ phase: 'idle', titleKey: 'demo.feedback.changedTitle', detailKey: 'demo.feedback.changedDetail' })
   }, [])
 
   const valueOf = useCallback(
@@ -275,6 +304,6 @@ export function DeviceStoreProvider({ children }: { children: React.ReactNode })
 
 export function useDeviceStore(): DeviceStoreValue {
   const value = useContext(DeviceStoreContext)
-  if (!value) throw new Error('useDeviceStore 必须在 DeviceStoreProvider 内使用')
+  if (!value) throw new Error('useDeviceStore must be used within DeviceStoreProvider')
   return value
 }

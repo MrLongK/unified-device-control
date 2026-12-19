@@ -10,8 +10,11 @@ import { StatTile } from '../components/app/stat-tile'
 import { WriteBar } from '../components/app/write-bar'
 import { KeyboardLayout } from './keyboard-layout'
 import { useDeviceStore } from '../state/device-store'
+import { useI18n } from '../i18n'
+import { capabilityLabel } from '../lib/capability-label'
 
 export function KeyboardPage(): React.JSX.Element {
+  const { t } = useI18n()
   const { devices, keyboardKey, keyboardDraft, setKeyboardDraft, applyKeyboard, keyboardFeedback, capabilityOf, valueOf } = useDeviceStore()
   const [selectedKey, setSelectedKey] = useState('W')
   const device = devices.find((item) => item.deviceKey === keyboardKey)
@@ -24,9 +27,9 @@ export function KeyboardPage(): React.JSX.Element {
 
   if (!device) {
     return (
-      <PageShell title="磁轴键盘" actions={<Badge tone="warning">演示数据</Badge>}>
-        <SectionCard title="无设备">
-          <p className="text-caption text-ink-3">请连接键盘，或在诊断页切换演示设备状态后重试。</p>
+      <PageShell title={t('demo.keyboard.title')} actions={<Badge tone="warning">{t('demo.badge')}</Badge>}>
+        <SectionCard title={t('demo.noDeviceTitle')}>
+          <p className="text-caption text-ink-3">{t('demo.keyboard.noDeviceHint')}</p>
         </SectionCard>
       </PageShell>
     )
@@ -34,31 +37,31 @@ export function KeyboardPage(): React.JSX.Element {
 
   return (
     <PageShell
-      title="磁轴键盘"
+      title={t('demo.keyboard.title')}
       actions={
         <>
-          <Badge tone="warning">演示数据</Badge>
+          <Badge tone="warning">{t('demo.badge')}</Badge>
           <Badge tone="neutral">{device.brand}</Badge>
         </>
       }
     >
       <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 space-y-5 xl:col-span-8">
-          <SectionCard title="键盘布局" action={<Badge tone="outline">示例</Badge>}>
+          <SectionCard title={t('demo.keyboard.layout')} action={<Badge tone="outline">{t('demo.keyboard.sample')}</Badge>}>
             <KeyboardLayout selectedKey={selectedKey} onSelect={setSelectedKey} />
             <div className="mt-4 flex flex-wrap items-center gap-4 text-[11px] text-ink-3">
-              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-line bg-surface-2" />常规键</span>
-              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-line bg-surface-3" />修饰键</span>
-              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-accent/40 bg-accent-soft" />已选择</span>
-              <span className="ml-auto">已选择：<span className="font-medium text-ink">{selectedKey}</span></span>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-line bg-surface-2" />{t('demo.keyboard.normalKey')}</span>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-line bg-surface-3" />{t('demo.keyboard.modifierKey')}</span>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-accent/40 bg-accent-soft" />{t('demo.keyboard.selectedKey')}</span>
+              <span className="ml-auto">{t('demo.keyboard.selectedValue', { key: selectedKey })}</span>
             </div>
           </SectionCard>
 
-          <SectionCard title={`按键参数 · ${selectedKey}`} action={<Badge tone="accent">整机</Badge>}>
+          <SectionCard title={t('demo.keyboard.keyParams', { key: selectedKey })} action={<Badge tone="accent">{t('demo.keyboard.keyboardLevel')}</Badge>}>
             <div className="space-y-1">
               <ParameterRow
-                label="触发点"
-                hint={<span className="tabular text-[11px] text-ink-3">范围 {actuationCap?.min ?? 0.1}–{actuationCap?.max ?? 4} mm · 步进 {actuationCap?.step ?? 0.1} mm</span>}
+                label={t('demo.keyboard.actuation')}
+                hint={<span className="tabular text-[11px] text-ink-3">{t('demo.keyboard.actuationRange', { min: actuationCap?.min ?? 0.1, max: actuationCap?.max ?? 4, step: actuationCap?.step ?? 0.1 })}</span>}
                 control={
                   <div className="flex items-center gap-3">
                     <Slider
@@ -74,38 +77,38 @@ export function KeyboardPage(): React.JSX.Element {
                 }
               />
               <ParameterRow
-                label="快速触发"
+                label={t('demo.keyboard.rapidTrigger')}
                 control={<Switch checked={keyboardDraft.rapidTrigger} onCheckedChange={(checked) => setKeyboardDraft({ rapidTrigger: checked })} />}
               />
               <ParameterRow
-                label="RT 灵敏度"
-                control={<Badge tone="outline"><Lock className="size-3" />未验证</Badge>}
+                label={t('demo.keyboard.rtSensitivity')}
+                control={<Badge tone="outline"><Lock className="size-3" />{t('status.unverified')}</Badge>}
               />
             </div>
           </SectionCard>
 
-          <WriteBar feedback={keyboardFeedback} onApply={() => void applyKeyboard()} applyLabel="写入并回读" />
+          <WriteBar feedback={keyboardFeedback} onApply={() => void applyKeyboard()} applyLabel={t('demo.writeAndRead')} />
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-4">
-          <SectionCard title="键盘状态">
+          <SectionCard title={t('demo.keyboard.keyboardState')}>
             <div className="grid grid-cols-2 gap-3">
-              <StatTile label="触发点目标" value={keyboardDraft.actuation.toFixed(1)} unit="mm" tone="accent" />
-              <StatTile label="回读触发点" value={typeof actuationReadback === 'number' ? actuationReadback.toFixed(1) : '—'} unit="mm" tone="success" />
-              <StatTile label="RT 目标" value={keyboardDraft.rapidTrigger ? '开启' : '关闭'} tone={keyboardDraft.rapidTrigger ? 'success' : 'neutral'} />
-              <StatTile label="RT 回读" value={typeof rapidReadback === 'boolean' ? (rapidReadback ? '开启' : '关闭') : '—'} />
+              <StatTile label={t('demo.keyboard.actuationTarget')} value={keyboardDraft.actuation.toFixed(1)} unit="mm" tone="accent" />
+              <StatTile label={t('demo.keyboard.actuationReadback')} value={typeof actuationReadback === 'number' ? actuationReadback.toFixed(1) : '—'} unit="mm" tone="success" />
+              <StatTile label={t('demo.keyboard.rtTarget')} value={keyboardDraft.rapidTrigger ? t('demo.on') : t('demo.off')} tone={keyboardDraft.rapidTrigger ? 'success' : 'neutral'} />
+              <StatTile label={t('demo.keyboard.rtReadback')} value={typeof rapidReadback === 'boolean' ? (rapidReadback ? t('demo.on') : t('demo.off')) : '—'} />
             </div>
           </SectionCard>
 
-          <SectionCard title="能力">
+          <SectionCard title={t('demo.keyboard.capabilities')}>
             <ul className="space-y-2">
               {capabilities.map((capability) => (
                 <li key={capability?.id} className="flex items-start justify-between gap-3 border-b border-line/70 py-2 last:border-b-0">
-                  <p className={capability?.verified ? 'text-caption font-medium text-ink' : 'text-caption font-medium text-ink-3'}>{capability?.label}</p>
+                  <p className={capability?.verified ? 'text-caption font-medium text-ink' : 'text-caption font-medium text-ink-3'}>{capability ? capabilityLabel(t, capability.id, capability.label) : ''}</p>
                   {capability?.verified ? (
-                    <Badge tone="success" className="shrink-0">已验证</Badge>
+                    <Badge tone="success" className="shrink-0">{t('status.verified')}</Badge>
                   ) : (
-                    <Badge tone="outline" className="shrink-0"><Lock className="size-3" />未验证</Badge>
+                    <Badge tone="outline" className="shrink-0"><Lock className="size-3" />{t('status.unverified')}</Badge>
                   )}
                 </li>
               ))}

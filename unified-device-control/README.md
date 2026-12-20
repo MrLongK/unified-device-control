@@ -10,7 +10,7 @@
 
 **资源中心 / 更新 / 适配器授权完成**：设置页「资源与更新」（自动检查、下载与安装前确认、主程序更新不静默安装）与「适配器」（声明式 manifest 导入→预览→确认启用→撤销；授权不等于写入许可，写入仍由本地证据与已验证能力门禁约束；见 [docs/RESOURCES-UPDATES.md](docs/RESOURCES-UPDATES.md)、[docs/ADAPTERS.md](docs/ADAPTERS.md)）。
 
-**Windows 打包**：electron-builder 26.18.0 + NSIS x64（未签名）；打包记录、安装/卸载与保留用户数据验证见 [docs/BUILD-RELEASE.md](docs/BUILD-RELEASE.md)。
+**Windows 打包**：electron-builder 26.18.0 + NSIS x64（未签名）。**当前最终交付包**：`release/KM-Hub-Setup-0.1.0.exe`（HEAD `291d55a`，含键盘改键/磁轴；129,895,676 B；sha256 `68ed315702e292041ea24591dc50140221fd0cdeb6aa77de134cb73bdd4e0fb9`）；打包版探针/改键与磁轴 app 层 E4/UI 只读已验证；**静默安装/卸载未在本轮重跑**（本机用户生产安装运行中，原因与升级路径见 §6.10）；此前 `8605d38` 包的安装/卸载/自启动清理/保留用户数据验证见 §6.9（历史）。详见 [docs/BUILD-RELEASE.md](docs/BUILD-RELEASE.md) §6.10。
 
 **键盘改键与磁轴（2026-12-20）**：基于已验证的 RS7 HID 读写链路新增 **改键**（单键映射 / 交换 / 禁用 / 恢复默认、4 层、多套按键配置保存/应用/重命名/删除、启动与重连自动恢复 active 配置、写入失败回读恢复）与 **磁轴**（触发点、快速触发、死区；全局与单键；SOCD 只读展示与 SOCD 管理键保护；恢复基线），并接入 RS7 设备详情页「改键」「磁轴」页签。协议与证据见 [docs/s6-evidence/keyboard-remap-magnetic-protocol.md](docs/s6-evidence/keyboard-remap-magnetic-protocol.md)、[docs/s6-evidence/keyboard-advanced-actions.md](docs/s6-evidence/keyboard-advanced-actions.md)，统一能力/架构见 [docs/KEYBOARD-CONTROL.md](docs/KEYBOARD-CONTROL.md)。**真机 E4 已验证并可写**：keymap、actuation、rapid_trigger、deadband；**未开放写入**：SOCD / RS / OKS / AKS / MT / TGL / DKS（仅只读研究，SOCD 3 槽只读展示）；断电持久化、磁轴批量写未验证。
 

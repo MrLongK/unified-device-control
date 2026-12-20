@@ -12,9 +12,11 @@
 
 **Windows 打包**：electron-builder 26.18.0 + NSIS x64（未签名）；打包记录、安装/卸载与保留用户数据验证见 [docs/BUILD-RELEASE.md](docs/BUILD-RELEASE.md)。
 
+**键盘改键与磁轴（2026-12-20）**：基于已验证的 RS7 HID 读写链路新增 **改键**（单键映射 / 交换 / 禁用 / 恢复默认、4 层、多套按键配置保存/应用/重命名/删除、启动与重连自动恢复 active 配置、写入失败回读恢复）与 **磁轴**（触发点、快速触发、死区；全局与单键；SOCD 只读展示与 SOCD 管理键保护；恢复基线），并接入 RS7 设备详情页「改键」「磁轴」页签。协议与证据见 [docs/s6-evidence/keyboard-remap-magnetic-protocol.md](docs/s6-evidence/keyboard-remap-magnetic-protocol.md)、[docs/s6-evidence/keyboard-advanced-actions.md](docs/s6-evidence/keyboard-advanced-actions.md)，统一能力/架构见 [docs/KEYBOARD-CONTROL.md](docs/KEYBOARD-CONTROL.md)。**真机 E4 已验证并可写**：keymap、actuation、rapid_trigger、deadband；**未开放写入**：SOCD / RS / OKS / AKS / MT / TGL / DKS（仅只读研究，SOCD 3 槽只读展示）；断电持久化、磁轴批量写未验证。
+
 ## 页面
 
-设备（KM Hub 自绘主界面：统一的鼠标 / 键盘设备列表，按分组/排序/搜索定位；侧栏「键鼠设备」为每台设备的快捷入口，点开即进入该设备自己的页面）· 配置中心（每设备配置档案与备份）· 设备库（全部真实 HID，含未识别/未登记只读展示）· 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘，展开侧栏后可见）· 设置（开机启动 / 最小化到托盘 / 关闭窗口时最小化到托盘 / 自动切换真实开关）· 诊断。配置中心新增「自动切换」区：总开关与「离开应用时」策略（回到桌面默认 / 保持当前 / 恢复进入前）+ 每设备桌面默认与关联应用（选择程序/手填）。
+设备（KM Hub 自绘主界面：统一的鼠标 / 键盘设备列表，按分组/排序/搜索定位；侧栏「键鼠设备」为每台设备的快捷入口，点开即进入该设备自己的页面）· 配置中心（每设备配置档案与备份）· 设备库（全部真实 HID，含未识别/未登记只读展示）· 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘，展开侧栏后可见）· 设置（开机启动 / 最小化到托盘 / 关闭窗口时最小化到托盘 / 自动切换真实开关）· 诊断。配置中心新增「自动切换」区：总开关与「离开应用时」策略（回到桌面默认 / 保持当前 / 恢复进入前）+ 每设备桌面默认与关联应用（选择程序/手填）。RS7 设备详情新增「改键」「磁轴」页签：改键（4 层键位、点击键修改/交换/禁用/恢复默认、按键配置 sets）与磁轴（触发点、快速触发、死区；全局/各键不同；SOCD 只读块）。
 
 > 主界面完全由 KM Hub 自己的 React 组件绘制：设备名、产品图与品牌 Logo 来自官方资源，连接状态来自 KM Hub 自己的 HID 发现；原厂 Hub 通过独立隔离窗口打开，不占用主界面。配置中心与设备详情为真实设备数据（仅已验证能力）；功能演示页为虚构示例（页面标注“演示数据”），**不构成任何真实型号的支持或能力声明**；实现与诊断信息集中在「诊断」页。
 
@@ -29,20 +31,23 @@ electron/main/        主进程：IPC、只读诊断、窗口控制、截图模�
   updates/            主程序更新检查/确认下载/确认打开（不静默安装）
   adapter-registry/   声明式适配器 manifest 校验与授权状态机（内置 driver 白名单）
   catalog/            设备目录（分组/自定义名/排序/折叠/搜索偏好）
+  keymap/             按键配置本地存储（keymaps.json 多套 sets、keymap-baseline.json、magnetic-baseline.json）
+  control/            KeyboardControlService（回报率/灯光/改键/磁轴读写事务）、keymap-controller、magnetic-controller
+  adapters/atk/       RS7 协议：rs7-keyboard-protocol（回报率/灯光）、rs7-keymap-protocol（VIA keymap + 高级槽）、rs7-keymap-defaults（内置层 0 默认）、rs7-magnetic-protocol（travel/RT/deadband）
 electron/preload/     最小 typed API（window.deviceAPI）；事件解析 helper（CSP 下 zod jitless）
 electron/shared/      Zod 契约与 IPC 信道；event-parse（事件安全解析）
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              设备 + 设备详情 + 设备库 + 原厂 Hub + 功能演示页 + 配置中心 + 设置 + 诊断 + 键盘布局
+  pages/              设备 + 设备详情（RS7 含改键/磁轴）+ 设备库 + 原厂 Hub + 功能演示页 + 配置中心 + 设置 + 诊断 + 键盘布局
   i18n/               四语言字典（zh-Hans 键源）、I18nProvider/useI18n、消息映射（translateMessage）
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
   lib/                Hub 兼容性视图模型、设备连接状态展示映射
   state/              DeviceStore（演示数据）+ HubStore（Hub 状态、键鼠展示、设备目录/自定义名/分组、设备切换）+ settings-store（应用设置读取/订阅/保存）
-  components/app/     页面壳、卡片、参数行、automation-panel（配置中心自动切换区）、resource-panel（资源与更新）、adapter-panel（适配器）
+  components/app/     页面壳、卡片、参数行、automation-panel（配置中心自动切换区）、resource-panel（资源与更新）、adapter-panel（适配器）、keyboard-section/keymap-panel/keymap-key-dialog/magnetic-panel（改键与磁轴界面）
   data/               演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
+docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / KEYBOARD-CONTROL / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
 ```
 
 ## 命令
@@ -61,6 +66,8 @@ pnpm s6:keyboard-probe    # S6-R1：RS7 键盘只读探测（GET 回报率/灯�
 pnpm keyboard:ui-smoke    # S6-R1：RS7 回报率界面回归（真实读取，不写入）
 pnpm ui:routes-smoke      # 全页面回归：逐页加载并检查标题，收集控制台错误
 pnpm profile:smoke        # C1：配置档案自动保存+自动写入+回读（真实设备，写入 2000→恢复 1000）
+pnpm keymap:e4            # 改键 app 层 E4：F12↔F11 set/交换/恢复/配置保存应用（真实写入并恢复，整层 diff=0）
+pnpm magnetic:e4          # 磁轴 app 层 E4：F12 触发点/RT + 死区 写入并恢复（真实写入并恢复，全量 diff=0）
 pnpm catalog:ui-smoke     # D1：分组/自定义名/搜索/折叠/删除/设置/设备库界面回归（临时 userData；可加 --data-dir=<dir>）
 pnpm catalog:persist-check -- --data-dir=<dir>  # D1：重启后只读复核（配合上一命令的同一目录）
 pnpm resources:check       # 资源中心真实联调（只读：拉取远端 index 并校验；不下载/不打开）
@@ -108,7 +115,7 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 ## 安全边界
 
 - 设备发现与身份识别只枚举，不打开协议接口、不做探测性写入。
-- 原生写入仅对已通过真实设备 E3/E4 验证的具体型号与能力开放（当前仅 ATK RS7 RGB 回报率）；写入后必须回读确认，不一致/失败时尝试恢复原值；未验证型号/能力保持只读。
+- 原生写入仅对已通过真实设备 E3/E4 验证的具体型号与能力开放（当前：ATK RS7 RGB 的回报率、改键 keymap、触发点 actuation、快速触发 rapid_trigger、死区 deadband）；写入后必须回读确认，不一致/失败时尝试恢复原值；未验证型号/能力保持只读。SOCD / RS / OKS / AKS / MT / TGL / DKS 仅研究/只读展示，未开放写入；改键/磁轴门禁与事务见 [docs/KEYBOARD-CONTROL.md](docs/KEYBOARD-CONTROL.md)。
 - Renderer 只能通过 `window.deviceAPI` 固定方法通信，契约由 Zod(strict) 校验；Renderer 禁止 import electron/node-hid/Node API（ESLint 强制）。
 - 官方 Hub 使用独立内存 Session + 独立 WebContentsView（无 preload/Node/私有 IPC）；WebHID 仅对白名单来源 `https://hub.atk.pro` 与 VID `0x373B` 放行，离开来源的导航阻断并回退系统浏览器；未通过内嵌验证（`embed.state=fallback-only`）时只使用系统浏览器外部打开。
 - 自动切换仅写入档案内已验证能力（当前 RS7 回报率），未验证设备/能力不参与；自身窗口（self）与检测失败不触发切换；关闭自动切换即停止轮询；自动切换不生成更改备份；手动应用只在当前前台不变期间保持。
@@ -132,3 +139,4 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | i18n（四语言） | **完成**（四语字典约 6xx 键、语言选择器即时切换并持久化、四语言全页实测无溢出；官方名/连接方式/真实产品名/诊断技术值不翻译；见 `docs/I18N.md`） |
 | 资源中心 / 更新 / 适配器授权 | **完成**（设置页两张卡片；示例适配器导入→预览→确认→撤销→重启持久化真实验证；真实 raw index 拉取校验；主程序更新不静默安装；见 `docs/RESOURCES-UPDATES.md`、`docs/ADAPTERS.md`） |
 | 打包（Windows） | **通过**（electron-builder 26.18.0 NSIS x64 + portable；--dir/安装/卸载/只读探针/保留 `%APPDATA%/KM Hub` 已验；未签名；见 `docs/BUILD-RELEASE.md`） |
+| 键盘改键与磁轴 | **完成（真机 E4）**（改键：单键映射/交换/禁用/恢复、4 层、多套配置、启动重连恢复、失败回读恢复；磁轴：触发点/快速触发/死区全局与单键、SOCD 只读槽与 SOCD 管理键保护；能力 `keyboard.keymap/actuation/rapid_trigger/deadband` verified；未开放 SOCD/RS/OKS/AKS/MT/TGL/DKS 写入；见 `docs/KEYBOARD-CONTROL.md`、`docs/s6-evidence/keyboard-remap-magnetic-protocol.md`） |

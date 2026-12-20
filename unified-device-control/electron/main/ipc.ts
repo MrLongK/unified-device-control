@@ -31,7 +31,25 @@ import {
   hubViewStateSchema,
   identitySelectInputSchema,
   settingsChangedEventSchema,
+  keyboardFeatureSupportSchema,
+  keyboardKeymapChangeInputSchema,
+  keyboardKeymapChangeResultSchema,
+  keyboardKeymapReadInputSchema,
+  keyboardKeymapReapplyResultSchema,
+  keyboardKeymapSchema,
+  keyboardKeymapSetApplyInputSchema,
+  keyboardKeymapSetApplyResultSchema,
+  keyboardKeymapSetDeleteInputSchema,
+  keyboardKeymapSetListSchema,
+  keyboardKeymapSetMutationResultSchema,
+  keyboardKeymapSetRenameInputSchema,
+  keyboardKeymapSetSaveInputSchema,
+  keyboardKeymapSetSaveResultSchema,
   keyboardLightingStateSchema,
+  keyboardMagneticChangeInputSchema,
+  keyboardMagneticChangeResultSchema,
+  keyboardMagneticReadInputSchema,
+  keyboardMagneticStateSchema,
   IpcChannel,
   mockScenarioSchema,
   profileActionResultSchema,
@@ -237,6 +255,63 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
       throw new Error('keyboard:rate-write 只接受 keyboard.polling_rate')
     }
     return writeAndVerifyResultSchema.parse(await dependencies.keyboard.writeReportRate(input))
+  })
+
+  /* ---------------- 改键（keymap）/ 按键配置 sets / 功能支持（task-11） ---------------- */
+
+  ipcMain.handle(IpcChannel.keyboardFeatureSupport, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return keyboardFeatureSupportSchema.parse(await dependencies.keyboard.getKeyboardFeatureSupport(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapRead, async (_event, raw: unknown) => {
+    const input = keyboardKeymapReadInputSchema.parse(raw)
+    return keyboardKeymapSchema.parse(await dependencies.keyboard.readKeymap(input.deviceKey, input.layer))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapChange, async (_event, raw: unknown) => {
+    const input = keyboardKeymapChangeInputSchema.parse(raw)
+    return keyboardKeymapChangeResultSchema.parse(await dependencies.keyboard.changeKeymap(input))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapSetsList, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return keyboardKeymapSetListSchema.parse(await dependencies.keyboard.listKeymapSets(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapSetSave, async (_event, raw: unknown) => {
+    const input = keyboardKeymapSetSaveInputSchema.parse(raw)
+    return keyboardKeymapSetSaveResultSchema.parse(await dependencies.keyboard.saveKeymapSet(input))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapSetApply, async (_event, raw: unknown) => {
+    const input = keyboardKeymapSetApplyInputSchema.parse(raw)
+    return keyboardKeymapSetApplyResultSchema.parse(await dependencies.keyboard.applyKeymapSet(input))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapSetRename, async (_event, raw: unknown) => {
+    const input = keyboardKeymapSetRenameInputSchema.parse(raw)
+    return keyboardKeymapSetMutationResultSchema.parse(await dependencies.keyboard.renameKeymapSet(input))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapSetDelete, async (_event, raw: unknown) => {
+    const input = keyboardKeymapSetDeleteInputSchema.parse(raw)
+    return keyboardKeymapSetMutationResultSchema.parse(await dependencies.keyboard.deleteKeymapSet(input))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardKeymapReapply, async (_event, raw: unknown) => {
+    const input = getDeviceInputSchema.parse(raw)
+    return keyboardKeymapReapplyResultSchema.parse(await dependencies.keyboard.reapplyActiveKeymap(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardMagneticRead, async (_event, raw: unknown) => {
+    const input = keyboardMagneticReadInputSchema.parse(raw)
+    return keyboardMagneticStateSchema.parse(await dependencies.keyboard.readMagnetic(input.deviceKey))
+  })
+
+  ipcMain.handle(IpcChannel.keyboardMagneticWrite, async (_event, raw: unknown) => {
+    const input = keyboardMagneticChangeInputSchema.parse(raw)
+    return keyboardMagneticChangeResultSchema.parse(await dependencies.keyboard.changeMagnetic(input))
   })
 
   ipcMain.handle(IpcChannel.mockSetScenario, (_event, raw: unknown) => {

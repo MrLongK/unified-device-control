@@ -5,6 +5,7 @@ import {
   RS7_REPORT_SIZE,
   type Rs7ResponseKind,
 } from './rs7-keyboard-protocol'
+import type { Rs7ResponseMatcher } from './rs7-keyboard-adapter'
 
 export const ATK_RS7_VID = 0x373b
 export const ATK_RS7_PID = 0x1044
@@ -45,6 +46,8 @@ function sleep(ms: number): Promise<void> {
  */
 export class Rs7KeyboardHidTransport {
   private device: HIDAsync | null = null
+  /** 最近一次读到输入报告的时刻；用于发送前按“静默窗口”排空陈旧响应（多读者共享接口）。 */
+  private lastInputAt = 0
 
   private constructor(private path: string) {}
 
@@ -132,6 +135,17 @@ export class Rs7KeyboardHidTransport {
 
   /** 发送报告并等待匹配类型的 GET 响应（其它命令/噪声报告被忽略）。 */
   async exchange(report: Uint8Array, expect: Rs7ResponseKind, timeoutMs = 1500): Promise<Uint8Array> {
+    return this.exchangeMatch(report, (raw) => classifyRs7Response(raw) === expect, timeoutMs, `（${expect}，${timeoutMs}ms）`)
+  }
+
+  /**
+   * 发送报告并等待任意匹配响应（按响应首字节/偏移匹配，忽略噪声）。
+   * 用于改键（0x04/0x05/0x06/0x11/0x12/0x13）与磁轴等新命令；回报率/灯光行为不变。
+   */
+  async exchangeMatch(report: Uint8Array, match: Rs7ResponseMatcher, timeoutMs = 1500, label?: string): Promise<Uint8Array> {
+    if (!this.device) await this.open()
+    // 多读者共享同一 HID 集合：若距上次读已有一段时间，先丢弃队列里的陈旧/并发响应（读到 ~70ms 静默即止）。
+    if (Date.now() - this.lastInputAt > 150) await this.drainInput()
     await this.send(report, timeoutMs)
     const device = this.device
     if (!device) throw new Rs7TransportError('DEVICE_NOT_FOUND', 'RS7 协议 HID 接口未打开')
@@ -153,8 +167,26 @@ export class Rs7KeyboardHidTransport {
       } catch {
         continue
       }
-      if (classifyRs7Response(normalized) === expect) return normalized
+      this.lastInputAt = Date.now()
+      if (match(normalized)) return normalized
     }
-    throw new Rs7TransportError('PROTOCOL_TIMEOUT', `等待 RS7 响应超时（${expect}，${timeoutMs}ms）`)
+    throw new Rs7TransportError('PROTOCOL_TIMEOUT', `等待 RS7 响应超时${label ?? `（${timeoutMs}ms）`}`)
+  }
+
+  /** 排空输入队列中的陈旧/并发帧：短读直到无数据或累计静默（最多 ~140ms）。 */
+  private async drainInput(quietMs = 70, maxMs = 140): Promise<void> {
+    const device = this.device
+    if (!device) return
+    const deadline = Date.now() + maxMs
+    while (Date.now() < deadline) {
+      let data: Buffer | undefined
+      try {
+        data = await device.read(quietMs)
+      } catch {
+        break
+      }
+      if (!data || data.length === 0) break
+      this.lastInputAt = Date.now()
+    }
   }
 }

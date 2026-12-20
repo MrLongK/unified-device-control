@@ -13,7 +13,7 @@ class FakeRateDevice {
   writeCount = 0
 
   open(): KeyboardRateTransport {
-    return {
+    const transport: KeyboardRateTransport = {
       send: (report: Uint8Array): Promise<void> => {
         if (this.failWrite) {
           return Promise.reject(new Rs7TransportError('WRITE_REJECTED', '模拟写入失败'))
@@ -56,7 +56,14 @@ class FakeRateDevice {
         return Promise.resolve(frame)
       },
       close: (): Promise<void> => Promise.resolve(),
+      exchangeMatch: (report: Uint8Array, match: (raw: Uint8Array) => boolean): Promise<Uint8Array> => {
+        return transport.exchange(report, 'report-rate').then((raw) => {
+          if (match(raw)) return raw
+          throw new Rs7TransportError('PROTOCOL_TIMEOUT', '模拟未匹配')
+        })
+      },
     }
+    return transport
   }
 }
 

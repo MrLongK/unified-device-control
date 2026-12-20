@@ -45,6 +45,10 @@ export type Rs7ProtocolErrorCode =
   | 'UNEXPECTED_COMMAND'
   | 'UNSUPPORTED_RATE'
   | 'INVALID_FIELD'
+  | 'KEYMAP_INVALID'
+  | 'KEYMAP_UNEXPECTED_COMMAND'
+  | 'MAGNETIC_INVALID'
+  | 'MAGNETIC_UNEXPECTED_COMMAND'
 
 export class Rs7ProtocolError extends Error {
   readonly code: Rs7ProtocolErrorCode

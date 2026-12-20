@@ -8,6 +8,7 @@ import type {
 } from '@shared/contracts'
 import type { RouteId } from '../app/routes'
 import { DeviceBrandLogo, DeviceProductVisual } from '../components/app/device-card'
+import { KeyboardSection } from '../components/app/keyboard-section'
 import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
 import { Badge, StatusDot } from '../components/ui/badge'
@@ -351,6 +352,7 @@ export function DeviceDetailPage({
           </Button>
         </SectionCard>
       ) : (
+        <>
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
           <div className="space-y-5">
             <SectionCard
@@ -407,6 +409,12 @@ export function DeviceDetailPage({
             </SectionCard>
           </div>
         </div>
+        {item.modelId === RS7_MODEL_ID && (
+          <div className="mt-5">
+            <KeyboardSection key={item.key} item={item} />
+          </div>
+        )}
+        </>
       )}
     </PageShell>
   )

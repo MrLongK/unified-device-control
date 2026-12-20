@@ -39,7 +39,22 @@ import type {
   AdapterListView,
   AdapterPreviewResult,
   IdentityResult,
+  KeyboardFeatureSupport,
+  KeyboardKeymap,
+  KeyboardKeymapChangeInput,
+  KeyboardKeymapChangeResult,
+  KeyboardKeymapSetApplyInput,
+  KeyboardKeymapSetApplyResult,
+  KeyboardKeymapSetDeleteInput,
+  KeyboardKeymapSetList,
+  KeyboardKeymapSetMutationResult,
+  KeyboardKeymapSetRenameInput,
+  KeyboardKeymapSetSaveInput,
+  KeyboardKeymapSetSaveResult,
   KeyboardLightingState,
+  KeyboardMagneticChangeInput,
+  KeyboardMagneticChangeResult,
+  KeyboardMagneticState,
   MockScenario,
   ResourceChangedEvent,
   ResourceHubAction,
@@ -135,6 +150,28 @@ const deviceAPI = {
     ipcRenderer.invoke(IpcChannel.keyboardRateWrite, input) as Promise<WriteAndVerifyResult>,
   readKeyboardLighting: (deviceKey: string): Promise<KeyboardLightingState> =>
     ipcRenderer.invoke(IpcChannel.keyboardLightingRead, { deviceKey }) as Promise<KeyboardLightingState>,
+  readKeyboardKeymap: (deviceKey: string, layer?: number): Promise<KeyboardKeymap> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapRead, { deviceKey, ...(layer !== undefined ? { layer } : {}) }) as Promise<KeyboardKeymap>,
+  changeKeyboardKeymap: (input: KeyboardKeymapChangeInput): Promise<KeyboardKeymapChangeResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapChange, input) as Promise<KeyboardKeymapChangeResult>,
+  listKeyboardKeymapSets: (deviceKey: string): Promise<KeyboardKeymapSetList> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapSetsList, { deviceKey }) as Promise<KeyboardKeymapSetList>,
+  saveKeyboardKeymapSet: (input: KeyboardKeymapSetSaveInput): Promise<KeyboardKeymapSetSaveResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapSetSave, input) as Promise<KeyboardKeymapSetSaveResult>,
+  applyKeyboardKeymapSet: (input: KeyboardKeymapSetApplyInput): Promise<KeyboardKeymapSetApplyResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapSetApply, input) as Promise<KeyboardKeymapSetApplyResult>,
+  renameKeyboardKeymapSet: (input: KeyboardKeymapSetRenameInput): Promise<KeyboardKeymapSetMutationResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapSetRename, input) as Promise<KeyboardKeymapSetMutationResult>,
+  deleteKeyboardKeymapSet: (input: KeyboardKeymapSetDeleteInput): Promise<KeyboardKeymapSetMutationResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapSetDelete, input) as Promise<KeyboardKeymapSetMutationResult>,
+  reapplyKeyboardKeymap: (deviceKey: string): Promise<KeyboardKeymapSetApplyResult | null> =>
+    ipcRenderer.invoke(IpcChannel.keyboardKeymapReapply, { deviceKey }) as Promise<KeyboardKeymapSetApplyResult | null>,
+  getKeyboardFeatureSupport: (deviceKey: string): Promise<KeyboardFeatureSupport> =>
+    ipcRenderer.invoke(IpcChannel.keyboardFeatureSupport, { deviceKey }) as Promise<KeyboardFeatureSupport>,
+  readKeyboardMagnetic: (deviceKey: string): Promise<KeyboardMagneticState> =>
+    ipcRenderer.invoke(IpcChannel.keyboardMagneticRead, { deviceKey }) as Promise<KeyboardMagneticState>,
+  changeKeyboardMagnetic: (input: KeyboardMagneticChangeInput): Promise<KeyboardMagneticChangeResult> =>
+    ipcRenderer.invoke(IpcChannel.keyboardMagneticWrite, input) as Promise<KeyboardMagneticChangeResult>,
   getCatalogSnapshot: (): Promise<CatalogSnapshot> =>
     ipcRenderer.invoke(IpcChannel.catalogSnapshot) as Promise<CatalogSnapshot>,
   createCatalogGroup: (input: CatalogCreateGroupInput): Promise<CatalogActionResult> =>

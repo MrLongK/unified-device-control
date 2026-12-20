@@ -82,6 +82,7 @@ export const capabilityIdSchema = z.enum([
   'keyboard.dks',
   'keyboard.socd',
   'keyboard.keymap',
+  'keyboard.deadband',
 ])
 
 export type CapabilityId = z.infer<typeof capabilityIdSchema>
@@ -474,6 +475,363 @@ export const keyboardLightingStateSchema = z
   .strict()
 
 export type KeyboardLightingState = z.infer<typeof keyboardLightingStateSchema>
+
+/** ---------------- 改键（keymap）/ 按键配置 sets / 功能支持（task-11） ---------------- */
+
+export const keyboardKeyActionSchema = z
+  .object({
+    keyClass: z.number().int().min(0).max(255),
+    keyId: z.number().int().min(0).max(255),
+  })
+  .strict()
+export type KeyboardKeyAction = z.infer<typeof keyboardKeyActionSchema>
+
+/** 矩阵单元：row 0–5 / col 0–15；`(0,0)`=未设置/禁用、`(0,1)`=透传。 */
+export const keyboardKeymapKeySchema = z
+  .object({
+    row: z.number().int().min(0).max(5),
+    col: z.number().int().min(0).max(15),
+    keyClass: z.number().int().min(0).max(255),
+    keyId: z.number().int().min(0).max(255),
+  })
+  .strict()
+export type KeyboardKeymapKey = z.infer<typeof keyboardKeymapKeySchema>
+
+/** 改键/按键配置错误码（独立枚举，不扩展现有 ErrorCode，避免破坏既有映射）。 */
+export const keyboardKeymapErrorCodeSchema = z.enum([
+  'KEYMAP_INVALID',
+  'KEYMAP_UNSUPPORTED',
+  'BASELINE_MISSING',
+  'DEVICE_NOT_FOUND',
+  'DEVICE_AMBIGUOUS',
+  'DEVICE_NOT_VERIFIED',
+  'INTERFACE_BUSY',
+  'PROTOCOL_TIMEOUT',
+  'WRITE_REJECTED',
+  'READBACK_MISMATCH',
+  'RESTORE_FAILED',
+  'SET_NOT_FOUND',
+  'SET_NAME_INVALID',
+  'SET_NAME_DUPLICATE',
+  'SET_LIMIT',
+  'STORE_FAILED',
+  /** 磁轴校验/门禁（沿用同一错误码枚举，UI 统一映射）。 */
+  'MAGNETIC_INVALID',
+  'MAGNETIC_UNSUPPORTED',
+])
+export type KeyboardKeymapErrorCode = z.infer<typeof keyboardKeymapErrorCodeSchema>
+
+export const keyboardKeymapSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    modelId: z.string().min(1),
+    layer: z.number().int().min(0).max(3),
+    layerCount: z.number().int().min(1).max(8),
+    rows: z.number().int().min(1).max(16),
+    cols: z.number().int().min(1).max(32),
+    /** 请求层的当前矩阵：固定 rows*cols=96 格（row-major，含 NO/TRNS/特殊键）。 */
+    keys: z.array(keyboardKeymapKeySchema),
+    /** 内置出厂默认键位（层 0 标准布局；任意层均返回同一 96 格，供 UI 标键盘物理键名/层 0 恢复默认）。 */
+    defaults: z.array(keyboardKeymapKeySchema),
+    /** 层 1–3：首次读取时保存/返回的本层基线（用于本层 reset-key/reset-all 与“已修改”标记）。 */
+    baseline: z.array(keyboardKeymapKeySchema).optional(),
+    /** defaults 来源：`builtin`（RS7 固件不支持 0x1E get_default_buffer，回 0xFF）。 */
+    defaultSource: z.literal('builtin'),
+    readAt: z.string(),
+  })
+  .strict()
+export type KeyboardKeymap = z.infer<typeof keyboardKeymapSchema>
+
+export const keyboardKeymapReadInputSchema = z
+  .object({ deviceKey: z.string().min(1), layer: z.number().int().min(0).max(3).optional() })
+  .strict()
+export type KeyboardKeymapReadInput = z.infer<typeof keyboardKeymapReadInputSchema>
+
+export const keyboardKeymapChangeOperationSchema = z.enum(['set', 'swap', 'disable', 'reset-key', 'reset-all', 'apply-set'])
+export type KeyboardKeymapChangeOperation = z.infer<typeof keyboardKeymapChangeOperationSchema>
+
+export const keyboardKeymapTargetSchema = z
+  .object({ row: z.number().int().min(0).max(5), col: z.number().int().min(0).max(15) })
+  .strict()
+export type KeyboardKeymapTarget = z.infer<typeof keyboardKeymapTargetSchema>
+
+export const keyboardKeymapChangeInputSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    /** 目标层（0–3；reset-all 也只作用于该层；不跨层写 Fn 层）。 */
+    layer: z.number().int().min(0).max(3),
+    operation: keyboardKeymapChangeOperationSchema,
+    target: keyboardKeymapTargetSchema.optional(),
+    target2: keyboardKeymapTargetSchema.optional(),
+    action: keyboardKeyActionSchema.optional(),
+  })
+  .strict()
+export type KeyboardKeymapChangeInput = z.infer<typeof keyboardKeymapChangeInputSchema>
+
+export const keyboardKeymapLayerSnapshotSchema = z
+  .object({
+    layer: z.number().int().min(0).max(3),
+    keys: z.array(keyboardKeymapKeySchema),
+    readAt: z.string().optional(),
+  })
+  .strict()
+export type KeyboardKeymapLayerSnapshot = z.infer<typeof keyboardKeymapLayerSnapshotSchema>
+
+export const keyboardKeymapChangeResultSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    layer: z.number().int().min(0).max(3),
+    operation: keyboardKeymapChangeOperationSchema,
+    ok: z.boolean(),
+    /** verified=写入并回读一致；mismatch=回读不一致（可能已恢复）；error=读写失败（可能已恢复）；rejected=未写入（校验/权限/不支持）。 */
+    status: z.enum(['verified', 'mismatch', 'error', 'rejected']),
+    code: keyboardKeymapErrorCodeSchema.optional(),
+    message: z.string(),
+    /** 写入前快照（单层 1 项；rejected 时省略）。 */
+    before: z.array(keyboardKeymapLayerSnapshotSchema).optional(),
+    /** 写入后/恢复后的最后一次回读（与 before 同结构）。 */
+    readback: z.array(keyboardKeymapLayerSnapshotSchema).optional(),
+    /** 仅在实际写入过（或需恢复）时出现：true=已写回快照并回读确认；false=恢复未确认。 */
+    restored: z.boolean().optional(),
+    readAt: z.string().optional(),
+  })
+  .strict()
+export type KeyboardKeymapChangeResult = z.infer<typeof keyboardKeymapChangeResultSchema>
+
+export const keyboardKeymapSetSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    layer: z.number().int().min(0).max(3),
+    keyCount: z.number().int().min(1),
+    updatedAt: z.string(),
+  })
+  .strict()
+export type KeyboardKeymapSetSummary = z.infer<typeof keyboardKeymapSetSummarySchema>
+
+export const keyboardKeymapSetListSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    modelId: z.string().min(1),
+    sets: z.array(keyboardKeymapSetSummarySchema),
+    activeSetId: z.string().min(1).nullable(),
+  })
+  .strict()
+export type KeyboardKeymapSetList = z.infer<typeof keyboardKeymapSetListSchema>
+
+export const keyboardKeymapSetSaveInputSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    name: z.string().min(1).max(200),
+    layer: z.number().int().min(0).max(3).optional(),
+  })
+  .strict()
+export type KeyboardKeymapSetSaveInput = z.infer<typeof keyboardKeymapSetSaveInputSchema>
+
+export const keyboardKeymapSetSaveResultSchema = z
+  .object({
+    ok: z.boolean(),
+    code: keyboardKeymapErrorCodeSchema.optional(),
+    message: z.string(),
+    set: keyboardKeymapSetSummarySchema.optional(),
+    sets: keyboardKeymapSetListSchema,
+  })
+  .strict()
+export type KeyboardKeymapSetSaveResult = z.infer<typeof keyboardKeymapSetSaveResultSchema>
+
+export const keyboardKeymapSetApplyInputSchema = z
+  .object({ deviceKey: z.string().min(1), setId: z.string().min(1) })
+  .strict()
+export type KeyboardKeymapSetApplyInput = z.infer<typeof keyboardKeymapSetApplyInputSchema>
+
+export const keyboardKeymapSetApplyResultSchema = keyboardKeymapChangeResultSchema.extend({
+  sets: keyboardKeymapSetListSchema,
+})
+export type KeyboardKeymapSetApplyResult = z.infer<typeof keyboardKeymapSetApplyResultSchema>
+
+export const keyboardKeymapSetRenameInputSchema = z
+  .object({ deviceKey: z.string().min(1), setId: z.string().min(1), name: z.string().min(1).max(200) })
+  .strict()
+export type KeyboardKeymapSetRenameInput = z.infer<typeof keyboardKeymapSetRenameInputSchema>
+
+export const keyboardKeymapSetDeleteInputSchema = z
+  .object({ deviceKey: z.string().min(1), setId: z.string().min(1) })
+  .strict()
+export type KeyboardKeymapSetDeleteInput = z.infer<typeof keyboardKeymapSetDeleteInputSchema>
+
+export const keyboardKeymapSetMutationResultSchema = z
+  .object({
+    ok: z.boolean(),
+    code: keyboardKeymapErrorCodeSchema.optional(),
+    message: z.string(),
+    set: keyboardKeymapSetSummarySchema.optional(),
+    sets: keyboardKeymapSetListSchema,
+  })
+  .strict()
+export type KeyboardKeymapSetMutationResult = z.infer<typeof keyboardKeymapSetMutationResultSchema>
+
+export const keyboardKeymapReapplyResultSchema = keyboardKeymapSetApplyResultSchema.nullable()
+export type KeyboardKeymapReapplyResult = z.infer<typeof keyboardKeymapReapplyResultSchema>
+
+
+/** ---------------- 磁轴（travel / RT / deadband）（task-11 第二阶段） ---------------- */
+
+export const keyboardMagneticKeySchema = z
+  .object({
+    row: z.number().int().min(0).max(5),
+    col: z.number().int().min(0).max(15),
+    /** 触发点 mm（2 位小数）。 */
+    point: z.number().min(0).max(100),
+    pressRt: z.number().min(0).max(100),
+    releaseRt: z.number().min(0).max(100),
+    rtOn: z.boolean(),
+  })
+  .strict()
+export type KeyboardMagneticKey = z.infer<typeof keyboardMagneticKeySchema>
+
+export const keyboardMagneticRangeSchema = z
+  .object({ min: z.number(), max: z.number(), step: z.number(), unit: z.literal('mm') })
+  .strict()
+export type KeyboardMagneticRange = z.infer<typeof keyboardMagneticRangeSchema>
+
+export const keyboardMagneticDeadbandSchema = z.object({ top: z.number(), bottom: z.number() }).strict()
+export type KeyboardMagneticDeadband = z.infer<typeof keyboardMagneticDeadbandSchema>
+
+export const keyboardMagneticRangesSchema = z
+  .object({
+    travel: keyboardMagneticRangeSchema,
+    rt: keyboardMagneticRangeSchema,
+    deadband: keyboardMagneticRangeSchema,
+  })
+  .strict()
+export type KeyboardMagneticRanges = z.infer<typeof keyboardMagneticRangesSchema>
+
+export const keyboardMagneticFeaturesSchema = z
+  .object({ travel: z.boolean(), rt: z.boolean(), deadband: z.boolean(), socd: z.boolean() })
+  .strict()
+export type KeyboardMagneticFeatures = z.infer<typeof keyboardMagneticFeaturesSchema>
+
+export const keyboardMagneticBaselineSchema = z
+  .object({ keys: z.array(keyboardMagneticKeySchema), deadband: keyboardMagneticDeadbandSchema })
+  .strict()
+export type KeyboardMagneticBaseline = z.infer<typeof keyboardMagneticBaselineSchema>
+
+export const keyboardMagneticAdvancedSlotSchema = z
+  .object({
+    index: z.number().int().min(0).max(19),
+    mode: z.number().int().min(0).max(255),
+    modeName: z.enum(['NONE', 'RS', 'SOCD', 'SOCD_KEY1', 'SOCD_KEY2', 'SOCD_BALANCE', 'OKS', 'AKS_KEY1', 'AKS_KEY2', 'AKS_BALANCE', 'UNKNOWN']),
+    id: z.number().int().min(0).max(255),
+    key1: keyboardKeymapTargetSchema.nullable(),
+    key2: keyboardKeymapTargetSchema.nullable(),
+    point: z.number().min(0).max(100),
+    rt: z.boolean(),
+    withGlobal: z.boolean(),
+    layer: z.number().int().min(0).max(3),
+  })
+  .strict()
+export type KeyboardMagneticAdvancedSlot = z.infer<typeof keyboardMagneticAdvancedSlotSchema>
+
+export const keyboardMagneticStateSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    modelId: z.string().min(1),
+    rows: z.number().int().min(1).max(16),
+    cols: z.number().int().min(1).max(32),
+    /** 96 格全矩阵（row-major，含空位）；mm 保留 2 位小数。 */
+    keys: z.array(keyboardMagneticKeySchema),
+    /** 内置层 0 默认键位（用于键名/物理键位映射；非当前层、非出厂磁轴值）。 */
+    defaults: z.array(keyboardKeymapKeySchema),
+    ranges: keyboardMagneticRangesSchema,
+    deadband: keyboardMagneticDeadbandSchema,
+    features: keyboardMagneticFeaturesSchema,
+    /** 已配置的高级动作槽（SOCD/RS/OKS/AKS 等；空槽不返回）；SOCD 槽的 key1/key2 为“SOCD 管理键”。 */
+    advancedSlots: z.array(keyboardMagneticAdvancedSlotSchema),
+    /** 首次读取保存的磁轴基线快照（travel/RT/deadband；用于“恢复基线”）。 */
+    baseline: keyboardMagneticBaselineSchema.optional(),
+    readAt: z.string(),
+  })
+  .strict()
+export type KeyboardMagneticState = z.infer<typeof keyboardMagneticStateSchema>
+
+export const keyboardMagneticReadInputSchema = z.object({ deviceKey: z.string().min(1) }).strict()
+export type KeyboardMagneticReadInput = z.infer<typeof keyboardMagneticReadInputSchema>
+
+export const keyboardMagneticOperationSchema = z.enum([
+  'travel-all',
+  'travel-key',
+  'rt-all',
+  'rt-key',
+  'deadband',
+  /** 恢复基线（首次读取快照）：全部键 travel/RT + deadband；单键用 reset-key。 */
+  'reset-all',
+  'reset-key',
+])
+export type KeyboardMagneticOperation = z.infer<typeof keyboardMagneticOperationSchema>
+
+export const keyboardMagneticRtInputSchema = z
+  .object({ on: z.boolean(), press: z.number(), release: z.number() })
+  .strict()
+export type KeyboardMagneticRtInput = z.infer<typeof keyboardMagneticRtInputSchema>
+
+export const keyboardMagneticChangeInputSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    operation: keyboardMagneticOperationSchema,
+    target: keyboardKeymapTargetSchema.optional(),
+    /** travel-key / travel-all 的目标触发点（mm）。 */
+    travel: z.number().optional(),
+    rt: keyboardMagneticRtInputSchema.optional(),
+    deadband: keyboardMagneticDeadbandSchema.optional(),
+  })
+  .strict()
+export type KeyboardMagneticChangeInput = z.infer<typeof keyboardMagneticChangeInputSchema>
+
+/** 磁轴快照（before/readback）：travel 96 项 + RT 96 项 + deadband，单位 mm。 */
+export const keyboardMagneticSnapshotSchema = z
+  .object({
+    travels: z.array(z.number()),
+    rts: z.array(z.object({ on: z.boolean(), press: z.number(), release: z.number() }).strict()),
+    deadband: keyboardMagneticDeadbandSchema,
+    readAt: z.string().optional(),
+  })
+  .strict()
+export type KeyboardMagneticSnapshot = z.infer<typeof keyboardMagneticSnapshotSchema>
+
+export const keyboardMagneticChangeResultSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    operation: keyboardMagneticOperationSchema,
+    ok: z.boolean(),
+    status: z.enum(['verified', 'mismatch', 'error', 'rejected']),
+    code: keyboardKeymapErrorCodeSchema.optional(),
+    message: z.string(),
+    before: keyboardMagneticSnapshotSchema.optional(),
+    readback: keyboardMagneticSnapshotSchema.optional(),
+    restored: z.boolean().optional(),
+    readAt: z.string().optional(),
+  })
+  .strict()
+export type KeyboardMagneticChangeResult = z.infer<typeof keyboardMagneticChangeResultSchema>
+
+/**
+ * 键盘功能支持（只读；读取仅依赖身份解析，不打开设备）：
+ * - 非 RS7/未验证：全部 false、layers=0；
+ * - RS7：keymapRead=true（只读 E3 已通）；keymapWrite 由服务内写入门禁（E4）决定；
+ *   magneticRead 在磁轴只读实现后为 true；magneticWrite 由磁轴 E4 决定。
+ */
+export const keyboardFeatureSupportSchema = z
+  .object({
+    deviceKey: z.string().min(1),
+    modelId: z.string().min(1).nullable(),
+    layers: z.number().int().min(0).max(8),
+    keymapRead: z.boolean(),
+    keymapWrite: z.boolean(),
+    magneticRead: z.boolean(),
+    magneticWrite: z.boolean(),
+  })
+  .strict()
+export type KeyboardFeatureSupport = z.infer<typeof keyboardFeatureSupportSchema>
 
 /** ---------------- D1：设备目录（自定义名称 / 分组 / 排序 / 搜索）契约 ---------------- */
 
@@ -1146,6 +1504,17 @@ export const IpcChannel = {
   keyboardRateRead: 'keyboard:rate-read',
   keyboardRateWrite: 'keyboard:rate-write',
   keyboardLightingRead: 'keyboard:lighting-read',
+  keyboardKeymapRead: 'keyboard:keymap-read',
+  keyboardKeymapChange: 'keyboard:keymap-change',
+  keyboardKeymapSetsList: 'keyboard:keymap-sets-list',
+  keyboardKeymapSetSave: 'keyboard:keymap-set-save',
+  keyboardKeymapSetApply: 'keyboard:keymap-set-apply',
+  keyboardKeymapSetRename: 'keyboard:keymap-set-rename',
+  keyboardKeymapSetDelete: 'keyboard:keymap-set-delete',
+  keyboardKeymapReapply: 'keyboard:keymap-reapply',
+  keyboardFeatureSupport: 'keyboard:feature-support',
+  keyboardMagneticRead: 'keyboard:magnetic-read',
+  keyboardMagneticWrite: 'keyboard:magnetic-write',
   profileSnapshot: 'profile:snapshot',
   profileSetValue: 'profile:set-value',
   profileCreate: 'profile:create',

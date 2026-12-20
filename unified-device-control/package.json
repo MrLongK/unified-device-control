@@ -26,6 +26,8 @@
     "keyboard:ui-smoke": "electron . --keyboard-ui-smoke",
     "ui:routes-smoke": "electron . --ui-routes-smoke",
     "profile:smoke": "electron . --profile-smoke",
+    "keymap:e4": "electron . --keymap-e4 --confirm-write --e4-no-force",
+    "magnetic:e4": "electron . --magnetic-e4 --confirm-write --e4-no-force",
     "catalog:ui-smoke": "electron . --catalog-ui-smoke",
     "catalog:persist-check": "electron . --catalog-persist-check",
     "resources:check": "electron . --resources-check",

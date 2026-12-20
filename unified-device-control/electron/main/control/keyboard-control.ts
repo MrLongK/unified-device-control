@@ -1,7 +1,22 @@
 import type {
   CapabilityValue,
   ErrorCode,
+  KeyboardFeatureSupport,
+  KeyboardKeymap,
+  KeyboardKeymapChangeInput,
+  KeyboardKeymapChangeResult,
+  KeyboardKeymapSetApplyInput,
+  KeyboardKeymapSetApplyResult,
+  KeyboardKeymapSetDeleteInput,
+  KeyboardKeymapSetList,
+  KeyboardKeymapSetMutationResult,
+  KeyboardKeymapSetRenameInput,
+  KeyboardKeymapSetSaveInput,
+  KeyboardKeymapSetSaveResult,
   KeyboardLightingState,
+  KeyboardMagneticChangeInput,
+  KeyboardMagneticChangeResult,
+  KeyboardMagneticState,
   WriteAndVerifyResult,
   WriteCapabilityInput,
 } from '../../shared/contracts'
@@ -14,6 +29,9 @@ import {
   type Rs7Lighting,
 } from '../adapters/atk/rs7-keyboard-protocol'
 import type { IdentityService } from '../identity/service'
+import { KeymapController } from './keymap-controller'
+import { MagneticController } from './magnetic-controller'
+import type { KeymapBaselineStore, KeymapSetStore, MagneticBaselineStore } from '../keymap/store'
 
 export const KEYBOARD_RATE_CAPABILITY_ID = 'keyboard.polling_rate' as const
 
@@ -42,6 +60,15 @@ export class KeyboardControlError extends Error {
 
 export interface KeyboardRateTransport extends Rs7KeyboardTransport {
   close(): Promise<void>
+}
+
+/** 改键相关注入项：force 仅供 CLI E4 harness（--keymap-e4）传 true；IPC 永不传。 */
+export interface KeyboardKeymapOptions {
+  force?: boolean
+  setStore?: KeymapSetStore
+  baselineStore?: KeymapBaselineStore
+  magneticBaselineStore?: MagneticBaselineStore
+  resolveUserDataDir?: () => Promise<string | null>
 }
 
 export type KeyboardRateTransportFactory = () => Promise<KeyboardRateTransport>
@@ -74,11 +101,15 @@ function errorCodeOf(error: unknown): ErrorCode {
  */
 export class KeyboardControlService {
   private tail: Promise<unknown> = Promise.resolve()
+  private keymapController: KeymapController | null = null
+  private magneticController: MagneticController | null = null
 
   constructor(
     private readonly identity: Pick<IdentityService, 'resolveOne'>,
     private readonly openTransport: KeyboardRateTransportFactory = () => Rs7KeyboardHidTransport.openDefault(),
     private readonly settleTimeoutMs = 12000,
+    /** 第四参：改键 { force } 与可选 store 注入（默认按 userData/keymaps.json、keymap-baseline.json）。 */
+    private readonly keymapOptions: KeyboardKeymapOptions = {},
   ) {}
 
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -332,5 +363,88 @@ export class KeyboardControlService {
             message: `写入后回读失败：${messageOf(writeResult.error)}；${restoreNote}`,
           }
     })
+  }
+
+  /* ---------------- 改键（keymap）与多套按键配置（task-11） ---------------- */
+
+  private getKeymap(): KeymapController {
+    if (!this.keymapController) {
+      this.keymapController = new KeymapController({
+        identity: this.identity,
+        openTransport: () => this.openTransport(),
+        settleTimeoutMs: this.settleTimeoutMs,
+        force: this.keymapOptions.force,
+        ...(this.keymapOptions.setStore ? { setStore: this.keymapOptions.setStore } : {}),
+        ...(this.keymapOptions.baselineStore ? { baselineStore: this.keymapOptions.baselineStore } : {}),
+        ...(this.keymapOptions.resolveUserDataDir ? { resolveUserDataDir: this.keymapOptions.resolveUserDataDir } : {}),
+      })
+    }
+    return this.keymapController
+  }
+
+  /** 只读：层数、层矩阵、内置默认（层 1–3 首次读取时保存基线）；未验证型号抛错。 */
+  async readKeymap(deviceKey: string, layer?: number): Promise<KeyboardKeymap> {
+    return this.exclusive(() => this.getKeymap().readKeymap(deviceKey, layer))
+  }
+
+  /** 改键事务（set/swap/disable/reset-key/reset-all，仅作用于指定层）：写→回读→比较→失败/不一致恢复。 */
+  async changeKeymap(input: KeyboardKeymapChangeInput): Promise<KeyboardKeymapChangeResult> {
+    return this.exclusive(() => this.getKeymap().changeKeymap(input))
+  }
+
+  async listKeymapSets(deviceKey: string): Promise<KeyboardKeymapSetList> {
+    return this.exclusive(() => this.getKeymap().listSets(deviceKey))
+  }
+
+  async saveKeymapSet(input: KeyboardKeymapSetSaveInput): Promise<KeyboardKeymapSetSaveResult> {
+    return this.exclusive(() => this.getKeymap().saveSet(input))
+  }
+
+  async applyKeymapSet(input: KeyboardKeymapSetApplyInput): Promise<KeyboardKeymapSetApplyResult> {
+    return this.exclusive(() => this.getKeymap().applySet(input))
+  }
+
+  async renameKeymapSet(input: KeyboardKeymapSetRenameInput): Promise<KeyboardKeymapSetMutationResult> {
+    return this.exclusive(() => this.getKeymap().renameSet(input))
+  }
+
+  async deleteKeymapSet(input: KeyboardKeymapSetDeleteInput): Promise<KeyboardKeymapSetMutationResult> {
+    return this.exclusive(() => this.getKeymap().deleteSet(input))
+  }
+
+  /** 重连恢复预留：应用 activeSet（无 active 返回 null）；index.ts 接线由 exec-platform 负责。 */
+  async reapplyActiveKeymap(deviceKey: string): Promise<KeyboardKeymapSetApplyResult | null> {
+    return this.exclusive(() => this.getKeymap().reapplyActiveKeymap(deviceKey))
+  }
+
+  /* ---------------- 磁轴（travel / RT / deadband）（task-11 第二阶段） ---------------- */
+
+  private getMagnetic(): MagneticController {
+    if (!this.magneticController) {
+      this.magneticController = new MagneticController({
+        identity: this.identity,
+        openTransport: () => this.openTransport(),
+        settleTimeoutMs: this.settleTimeoutMs,
+        force: this.keymapOptions.force,
+        ...(this.keymapOptions.magneticBaselineStore ? { baselineStore: this.keymapOptions.magneticBaselineStore } : {}),
+        ...(this.keymapOptions.resolveUserDataDir ? { resolveUserDataDir: this.keymapOptions.resolveUserDataDir } : {}),
+      })
+    }
+    return this.magneticController
+  }
+
+  /** 只读：travel/RT/deadband 全量（mm 2 位小数）+ ranges/features + 内置层 0 默认键位 + 基线快照。 */
+  async readMagnetic(deviceKey: string): Promise<KeyboardMagneticState> {
+    return this.exclusive(() => this.getMagnetic().readMagnetic(deviceKey))
+  }
+
+  /** 磁轴事务（travel-key/travel-all/rt-key/rt-all/deadband/reset-all/reset-key）：写→回读→比较→失败/不一致恢复。 */
+  async changeMagnetic(input: KeyboardMagneticChangeInput): Promise<KeyboardMagneticChangeResult> {
+    return this.exclusive(() => this.getMagnetic().changeMagnetic(input))
+  }
+
+  /** 功能支持（只读；不打开设备；UI 门控用；不抛错）。 */
+  async getKeyboardFeatureSupport(deviceKey: string): Promise<KeyboardFeatureSupport> {
+    return this.getKeymap().featureSupport(deviceKey)
   }
 }

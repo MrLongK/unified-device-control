@@ -37,6 +37,7 @@ import { ProfileStore } from './profile/store'
 import { CatalogService } from './catalog/service'
 import { CatalogStore } from './catalog/store'
 import { MODEL_RULES } from './identity/rules'
+import type { KeyboardKeymap, KeyboardKeymapChangeResult, KeyboardMagneticChangeResult, KeyboardMagneticState } from '../shared/contracts'
 import { AppSettingsStore } from './platform/app-settings-store'
 import { AutoStartController } from './platform/auto-start'
 import { createForegroundDetector } from './platform/foreground'
@@ -72,6 +73,10 @@ const isConfirmWrite = process.argv.includes('--confirm-write')
 const isHubProbeMode = process.argv.includes('--hub-probe')
 const isHubOpenSmokeMode = process.argv.includes('--hub-open-smoke')
 const isHiddenLaunch = process.argv.includes('--hidden')
+const isKeymapE4Mode = process.argv.includes('--keymap-e4')
+const isMagneticE4Mode = process.argv.includes('--magnetic-e4')
+/** 仅调试门禁：--e4-no-force 时不向 KeyboardControlService 传 force，验证 E4 常量门禁已开。 */
+const isE4NoForce = process.argv.includes('--e4-no-force')
 /** 所有 CLI/自检模式：不参与单实例锁、不创建托盘、不启动自动切换。 */
 const isCliMode =
   isEnumerateMode ||
@@ -91,6 +96,8 @@ const isCliMode =
   isResourcesUiSmokeMode ||
   isResourcesSmokeVerifyMode ||
   isResourcesCheckMode ||
+  isKeymapE4Mode ||
+  isMagneticE4Mode ||
   isHubProbeMode ||
   isHubOpenSmokeMode
 
@@ -108,6 +115,8 @@ let activeHid: HidWatcher | null = null
 let activeProfiles: ProfileService | null = null
 let activeWindow: BrowserWindow | null = null
 let activeSettings: AppSettingsStore | null = null
+let activeKeyboard: KeyboardControlService | null = null
+let keymapReapplyInFlight = false
 let trayController: TrayController | null = null
 let automationRuntime: AutomationRuntime | null = null
 let resourceFirstCheckTimer: ReturnType<typeof setTimeout> | null = null
@@ -150,6 +159,56 @@ function showMainWindow(): void {
 function handleProfileChanged(deviceKey: string): void {
   broadcastProfileChanged(deviceKey)
   if (automationRuntime) void automationRuntime.onProfilesChanged()
+}
+
+/**
+ * 重连/启动自动恢复 active 按键配置（task-12 第二阶段）：
+ * - 仅对 getKeyboardFeatureSupport().keymapWrite === true（E4 写入门禁开）的设备尝试；
+ * - 无 active set 时 reapplyActiveKeymap 返回 null → 静默跳过；未验证/不支持型号返回 {ok:false} → 短日志，不抛；
+ * - 与回报率写入/自动切换共用 KeyboardControlService.exclusive 队列（串行，不重叠）；
+ * - 不阻塞启动：逐设备 try/catch，异常只写短日志。
+ */
+async function reapplyKeymapsForDevices(deviceKeys: readonly string[] | null, trigger: 'startup' | 'reconnect'): Promise<void> {
+  const keyboard = activeKeyboard
+  if (!keyboard || keymapReapplyInFlight) return
+  keymapReapplyInFlight = true
+  try {
+    let keys: readonly string[]
+    if (deviceKeys !== null) {
+      keys = deviceKeys
+    } else {
+      try {
+        keys = activeHid?.getSnapshot()?.devices.map((item) => item.deviceKey) ?? []
+      } catch {
+        keys = []
+      }
+    }
+    for (const deviceKey of keys) {
+      try {
+        const support = await keyboard.getKeyboardFeatureSupport(deviceKey)
+        if (!support.keymapRead || !support.keymapWrite) continue
+        const startedAt = Date.now()
+        const result = await keyboard.reapplyActiveKeymap(deviceKey)
+        if (result === null) continue // 无 active 按键配置：不写设备、不刷日志
+        process.stdout.write('KEYMAP_AUTO_REAPPLY=' + JSON.stringify({
+          trigger,
+          deviceKey,
+          ok: result.ok,
+          status: result.status,
+          code: result.code ?? null,
+          message: result.message,
+          restored: result.restored ?? null,
+          elapsedMs: Date.now() - startedAt,
+        }) + '\n')
+      } catch (error) {
+        process.stdout.write('KEYMAP_AUTO_REAPPLY_ERROR=' + JSON.stringify({ trigger, deviceKey, message: error instanceof Error ? error.message : String(error) }) + '\n')
+      }
+    }
+  } catch (error) {
+    process.stdout.write('KEYMAP_AUTO_REAPPLY_ERROR=' + JSON.stringify({ trigger, message: error instanceof Error ? error.message : String(error) }) + '\n')
+  } finally {
+    keymapReapplyInFlight = false
+  }
 }
 
 function readArg(name: string): string | undefined {
@@ -209,13 +268,19 @@ function createRuntime(options: CreateRuntimeOptions = {}): {
     () => enumerateHidRecords(),
     (event) => {
       broadcastHidChanged(event)
-      if (event.reason === 'added' && profileService) void profileService.syncOnReconnect(event.deviceKeys)
+      if (event.reason === 'added') {
+        if (profileService) void profileService.syncOnReconnect(event.deviceKeys)
+        // 重连自动恢复 active 按键配置：与回报率补同步共用 exclusive 队列，失败只记短日志
+        void reapplyKeymapsForDevices(event.deviceKeys, 'reconnect')
+      }
     },
     4000,
     () => locks.states(),
   )
   const identity = new IdentityService(hid, new IdentitySelectionStore(join(app.getPath('userData'), 'identity-selections.json')))
-  const keyboard = new KeyboardControlService(identity)
+  // 仅 E4 CLI harness（--keymap-e4 / --magnetic-e4）启用 force；正常模式与 IPC handler 永不传 force。
+  const keyboard = new KeyboardControlService(identity, undefined, undefined, (isKeymapE4Mode || isMagneticE4Mode) && !isE4NoForce ? { force: true } : undefined)
+  activeKeyboard = keyboard
   const profiles = new ProfileService({
     store: new ProfileStore(app.getPath('userData')),
     identity,
@@ -1641,6 +1706,519 @@ async function runResourcesCheckMode(): Promise<void> {
   app.exit(action.ok ? 0 : 1)
 }
 
+/* ---------------- 键盘 E4：app 层写入验证 CLI（--keymap-e4 / --magnetic-e4；仅 --confirm-write 才写设备） ---------------- */
+
+const E4_KEYMAP_DEVICE_KEY = 'hid:373b:1044:atk-rs7-rgb'
+const E4_KEYCODE_F11 = { keyClass: 0, keyId: 0x44 } as const
+const E4_KEYCODE_F12 = { keyClass: 0, keyId: 0x45 } as const
+
+interface E4KeyValue { keyClass: number; keyId: number }
+interface E4KeyDiff { row: number; col: number; initial: E4KeyValue; current: E4KeyValue }
+interface E4Step { step: string; ok: boolean; [key: string]: unknown }
+
+type E4KeyLike = { row: number; col: number; keyClass: number; keyId: number }
+
+function e4KeyAt(keys: readonly E4KeyLike[] | undefined, row: number, col: number): E4KeyValue | null {
+  const hit = (keys ?? []).find((key) => key.row === row && key.col === col)
+  return hit ? { keyClass: hit.keyClass, keyId: hit.keyId } : null
+}
+
+function e4KeyDiff(initialKeys: readonly E4KeyLike[], currentKeys: readonly E4KeyLike[]): E4KeyDiff[] {
+  const diffs: E4KeyDiff[] = []
+  const current = new Map<string, E4KeyLike>()
+  for (const key of currentKeys) current.set(String(key.row) + ':' + String(key.col), key)
+  for (const key of initialKeys) {
+    const other = current.get(String(key.row) + ':' + String(key.col))
+    if (!other || other.keyClass !== key.keyClass || other.keyId !== key.keyId) {
+      diffs.push({
+        row: key.row,
+        col: key.col,
+        initial: { keyClass: key.keyClass, keyId: key.keyId },
+        current: other ? { keyClass: other.keyClass, keyId: other.keyId } : { keyClass: -1, keyId: -1 },
+      })
+    }
+  }
+  return diffs
+}
+
+function e4ErrorOf(error: unknown): { message: string; code?: string } {
+  return {
+    message: error instanceof Error ? error.message : String(error),
+    ...(error !== null && typeof error === 'object' && 'code' in error
+      ? (() => {
+          const raw = (error as { code?: unknown }).code
+          return typeof raw === 'string' || typeof raw === 'number' ? { code: String(raw) } : {}
+        })()
+      : {}),
+  }
+}
+
+/** 用初始快照把层 0 逐键写回（仅写差异键；失败时返回仍未恢复的差异）。 */
+async function e4RestoreLayer0(
+  keyboard: KeyboardControlService,
+  deviceKey: string,
+  initialKeys: readonly E4KeyLike[],
+  record: (step: string, ok: boolean, detail: Record<string, unknown>) => void,
+  fallbackDiffs: E4KeyDiff[],
+): Promise<{ restored: boolean; remaining: E4KeyDiff[] }> {
+  try {
+    const current = await keyboard.readKeymap(deviceKey, 0)
+    let diffs = e4KeyDiff(initialKeys, current.keys)
+    for (const diff of diffs) {
+      try {
+        const res: KeyboardKeymapChangeResult = await keyboard.changeKeymap({
+          deviceKey,
+          layer: 0,
+          operation: 'set',
+          target: { row: diff.row, col: diff.col },
+          action: { keyClass: diff.initial.keyClass, keyId: diff.initial.keyId },
+        })
+        record('restore-set', res.ok && res.status === 'verified', {
+          cell: { row: diff.row, col: diff.col },
+          target: diff.initial,
+          status: res.status,
+          code: res.code ?? null,
+          message: res.message,
+          restored: res.restored ?? null,
+        })
+      } catch (error) {
+        record('restore-set', false, { cell: { row: diff.row, col: diff.col }, ...e4ErrorOf(error) })
+      }
+    }
+    const after = await keyboard.readKeymap(deviceKey, 0)
+    diffs = e4KeyDiff(initialKeys, after.keys)
+    return { restored: diffs.length === 0, remaining: diffs }
+  } catch (error) {
+    record('restore-layer0', false, e4ErrorOf(error))
+    return { restored: false, remaining: fallbackDiffs }
+  }
+}
+
+/**
+ * app 层改键 E4（RS7，仅层 0、仅 F12/F11；其余键只允许被恢复回初始值）：
+ * 快照层 0 → set F12→F11(0x44) → 回读 → reset-key F12（默认 0x45）→ 回读 →
+ * saveKeymapSet('e4-test') → 改 F12→0x44 → applyKeymapSet（应写回保存快照 0x45）→ 回读 →
+ * 删除 e4-test → 最终整层与初始快照 diff=[]；任一步失败/有残留差异 → 以初始快照逐键恢复并回读确认。
+ * 无 --confirm-write 时只读快照（不发送任何 SET）。
+ */
+async function runKeymapE4Mode(): Promise<void> {
+  const startedAt = Date.now()
+  const outDir = join(app.getAppPath(), '..', 'tools', 'atk-verify', 'out')
+  mkdirSync(outDir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const runtime = createRuntime()
+  const keyboard = runtime.keyboard
+  const deviceKey = E4_KEYMAP_DEVICE_KEY
+  const steps: E4Step[] = []
+  const record = (step: string, ok: boolean, detail: Record<string, unknown>): void => {
+    steps.push({ step, ok, ...detail })
+  }
+  const writeMode = isConfirmWrite
+  let failed = false
+  let initial: KeyboardKeymap | null = null
+  let initialF11: E4KeyValue | null = null
+  let initialF12: E4KeyValue | null = null
+  let initialFile: string | null = null
+  let e4SetId: string | null = null
+  let finalDiff: E4KeyDiff[] = []
+  let restored: boolean | null = null
+  let exitCode = 1
+
+  const runStep = async (step: string, fn: () => Promise<{ ok: boolean; detail: Record<string, unknown> }>): Promise<boolean> => {
+    if (failed) return false
+    try {
+      const outcome = await fn()
+      record(step, outcome.ok, outcome.detail)
+      if (!outcome.ok) failed = true
+      return outcome.ok
+    } catch (error) {
+      record(step, false, e4ErrorOf(error))
+      failed = true
+      return false
+    }
+  }
+
+  // 1) 只读：层 0 快照（不写设备；任何模式都先做）
+  try {
+    initial = await keyboard.readKeymap(deviceKey, 0)
+    initialF11 = e4KeyAt(initial.keys, 0, 13)
+    initialF12 = e4KeyAt(initial.keys, 0, 14)
+    initialFile = join(outDir, 'keymap-e4-before-' + stamp + '.json')
+    writeFileSync(initialFile, JSON.stringify({ capturedAt: new Date().toISOString(), deviceKey, layer: 0, layerCount: initial.layerCount, keys: initial.keys }, null, 2), 'utf8')
+    record('snapshot-layer0', true, { layerCount: initial.layerCount, keyCount: initial.keys.length, f11: initialF11, f12: initialF12, file: initialFile })
+    if (initialF12 === null || initialF11 === null) {
+      record('snapshot-keys', false, { message: '初始快照缺少 F11/F12 键位；中止 E4（不写设备）' })
+      failed = true
+    }
+  } catch (error) {
+    record('snapshot-layer0', false, e4ErrorOf(error))
+    failed = true
+  }
+
+  if (!writeMode) {
+    // 只读干跑：不发送任何 SET
+    const dryRun = {
+      ok: !failed,
+      dryRun: true,
+      deviceKey,
+      layer: 0,
+      deviceF11: initialF11,
+      deviceF12: initialF12,
+      steps,
+      finalDiff: [],
+      elapsedMs: Date.now() - startedAt,
+      message: '未传 --confirm-write：仅只读快照，未发送任何写入；加 --confirm-write 执行 app 层 E4 写入验证',
+    }
+    process.stdout.write('KEYMAP_E4_RESULT=' + JSON.stringify(dryRun) + '\n')
+    runtime.hid.stop()
+    app.exit(failed ? 2 : 0)
+    return
+  }
+
+  if (initial && initialF11 && initialF12 && !failed) {
+    // 2) set F12 → F11 键码 0x44（F11 原始键码不变）
+    await runStep('set-f12-to-f11', async () => {
+      const res = await keyboard.changeKeymap({ deviceKey, layer: 0, operation: 'set', target: { row: 0, col: 14 }, action: { ...E4_KEYCODE_F11 } })
+      const rbF12 = e4KeyAt(res.readback?.[0]?.keys, 0, 14)
+      const rbF11 = e4KeyAt(res.readback?.[0]?.keys, 0, 13)
+      const ok = res.ok && res.status === 'verified' && rbF12 !== null && rbF12.keyClass === 0 && rbF12.keyId === 0x44 && rbF11 !== null && rbF11.keyClass === initialF11.keyClass && rbF11.keyId === initialF11.keyId
+      return {
+        ok,
+        detail: {
+          status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null,
+          before: { f11: e4KeyAt(res.before?.[0]?.keys, 0, 13), f12: e4KeyAt(res.before?.[0]?.keys, 0, 14) },
+          readback: { f11: rbF11, f12: rbF12 },
+          expect: { f12: E4_KEYCODE_F11 },
+        },
+      }
+    })
+    // 3) reset-key F12 → 内置默认 0x45（F12）；F11 仍应为初始值
+    await runStep('reset-key-f12', async () => {
+      const res = await keyboard.changeKeymap({ deviceKey, layer: 0, operation: 'reset-key', target: { row: 0, col: 14 } })
+      const rbF12 = e4KeyAt(res.readback?.[0]?.keys, 0, 14)
+      const rbF11 = e4KeyAt(res.readback?.[0]?.keys, 0, 13)
+      const ok = res.ok && res.status === 'verified' && rbF12 !== null && rbF12.keyClass === 0 && rbF12.keyId === E4_KEYCODE_F12.keyId && rbF11 !== null && rbF11.keyId === initialF11.keyId
+      return {
+        ok,
+        detail: {
+          status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null,
+          before: { f11: e4KeyAt(res.before?.[0]?.keys, 0, 13), f12: e4KeyAt(res.before?.[0]?.keys, 0, 14) },
+          readback: { f11: rbF11, f12: rbF12 },
+          expect: { f12: E4_KEYCODE_F12 },
+        },
+      }
+    })
+    // 4) 保存当前层快照为按键配置 e4-test（先清理同名旧 set，保证可重复运行）
+    if (!failed) {
+      try {
+        const listBefore = await keyboard.listKeymapSets(deviceKey)
+        const stale = listBefore.sets.find((item) => item.name === 'e4-test')
+        if (stale) {
+          const del = await keyboard.deleteKeymapSet({ deviceKey, setId: stale.id })
+          record('cleanup-stale-set', del.ok, { setId: stale.id, message: del.message, activeSetId: del.sets.activeSetId })
+        }
+      } catch (error) {
+        record('cleanup-stale-set', false, e4ErrorOf(error))
+      }
+    }
+    await runStep('save-set-e4-test', async () => {
+      const saved = await keyboard.saveKeymapSet({ deviceKey, name: 'e4-test', layer: 0 })
+      e4SetId = saved.set?.id ?? null
+      return {
+        ok: saved.ok && e4SetId !== null,
+        detail: { status: saved.ok ? 'saved' : 'failed', code: saved.code ?? null, message: saved.message, setId: e4SetId, activeSetId: saved.sets.activeSetId, set: saved.set ?? null },
+      }
+    })
+    // 5) 保存后再改 F12 → 0x44（制造与已保存快照的差异，供 applyKeymapSet 写回验证）
+    await runStep('change-after-save', async () => {
+      const res = await keyboard.changeKeymap({ deviceKey, layer: 0, operation: 'set', target: { row: 0, col: 14 }, action: { ...E4_KEYCODE_F11 } })
+      const rbF12 = e4KeyAt(res.readback?.[0]?.keys, 0, 14)
+      const ok = res.ok && res.status === 'verified' && rbF12 !== null && rbF12.keyClass === 0 && rbF12.keyId === 0x44
+      return { ok, detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, readback: { f12: rbF12 }, expect: { f12: E4_KEYCODE_F11 } } }
+    })
+    // 6) applyKeymapSet(e4-test)：应把保存时的快照（F12=0x45）写回设备并回读一致
+    await runStep('apply-set-e4-test', async () => {
+      if (!e4SetId) return { ok: false, detail: { message: '缺少 e4-test setId（保存步骤失败）' } }
+      const res = await keyboard.applyKeymapSet({ deviceKey, setId: e4SetId })
+      const rbF12 = e4KeyAt(res.readback?.[0]?.keys, 0, 14)
+      const ok = res.ok && res.status === 'verified' && rbF12 !== null && rbF12.keyClass === 0 && rbF12.keyId === E4_KEYCODE_F12.keyId
+      return { ok, detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, readback: { f12: rbF12 }, activeSetId: res.sets.activeSetId, expect: { f12: E4_KEYCODE_F12 } } }
+    })
+  }
+
+  // 7) 清理 e4-test（无论前面成败；删除会清 activeSetId）
+  if (e4SetId !== null) {
+    try {
+      const del = await keyboard.deleteKeymapSet({ deviceKey, setId: e4SetId })
+      record('cleanup-e4-set', del.ok, { setId: e4SetId, message: del.message, activeSetId: del.sets.activeSetId })
+    } catch (error) {
+      record('cleanup-e4-set', false, { setId: e4SetId, ...e4ErrorOf(error) })
+    }
+  }
+
+  // 8) 最终整层回读 + 与初始快照比较；失败/有差异 → 逐键恢复并回读确认
+  if (initial) {
+    try {
+      const finalRead = await keyboard.readKeymap(deviceKey, 0)
+      finalDiff = e4KeyDiff(initial.keys, finalRead.keys)
+      record('final-layer-identical', finalDiff.length === 0, { diffCount: finalDiff.length, diff: finalDiff, readAt: finalRead.readAt })
+    } catch (error) {
+      record('final-layer-read', false, e4ErrorOf(error))
+      failed = true
+    }
+    if (failed || finalDiff.length > 0) {
+      const rec = await e4RestoreLayer0(keyboard, deviceKey, initial.keys, record, finalDiff)
+      restored = rec.restored
+      finalDiff = rec.remaining
+      record('restore-confirmed', rec.restored, { remainingDiffCount: rec.remaining.length, remainingDiff: rec.remaining })
+    }
+  }
+
+  exitCode = !failed && initial !== null && finalDiff.length === 0 ? 0 : 1
+  const result = {
+    ok: exitCode === 0,
+    dryRun: false,
+    deviceKey,
+    layer: 0,
+    initial: { f11: initialF11, f12: initialF12 },
+    steps,
+    finalDiff,
+    restored,
+    initialFile,
+    elapsedMs: Date.now() - startedAt,
+    at: new Date().toISOString(),
+  }
+  const resultFile = join(outDir, 'keymap-e4-result-' + stamp + '.json')
+  writeFileSync(resultFile, JSON.stringify(result, null, 2), 'utf8')
+  process.stdout.write('KEYMAP_E4_RESULT=' + JSON.stringify(result) + '\n')
+  process.stdout.write('KEYMAP_E4_FILE=' + resultFile + '\n')
+  runtime.hid.stop()
+  app.exit(exitCode)
+}
+
+interface MagnetKeyValue { point: number; pressRt: number; releaseRt: number; rtOn: boolean }
+interface MagnetDiffItem { kind: 'travel' | 'rt' | 'deadband'; row?: number; col?: number; initial: unknown; current: unknown }
+
+function magnetNumEq(a: number, b: number): boolean {
+  return Math.abs(a - b) < 1e-9
+}
+
+/** 磁轴全量差异：96 键的 travel/RT + 全局 deadband（高级动作槽不写、不比较）。 */
+function magneticDiff(initial: KeyboardMagneticState, final: KeyboardMagneticState): MagnetDiffItem[] {
+  const diffs: MagnetDiffItem[] = []
+  const map = new Map<string, MagnetKeyValue>()
+  for (const key of final.keys) map.set(String(key.row) + ':' + String(key.col), { point: key.point, pressRt: key.pressRt, releaseRt: key.releaseRt, rtOn: key.rtOn })
+  for (const key of initial.keys) {
+    const other = map.get(String(key.row) + ':' + String(key.col))
+    if (!other) {
+      diffs.push({ kind: 'travel', row: key.row, col: key.col, initial: key.point, current: null })
+      continue
+    }
+    if (!magnetNumEq(other.point, key.point)) diffs.push({ kind: 'travel', row: key.row, col: key.col, initial: key.point, current: other.point })
+    if (!magnetNumEq(other.pressRt, key.pressRt) || !magnetNumEq(other.releaseRt, key.releaseRt) || other.rtOn !== key.rtOn) {
+      diffs.push({ kind: 'rt', row: key.row, col: key.col, initial: { on: key.rtOn, press: key.pressRt, release: key.releaseRt }, current: { on: other.rtOn, press: other.pressRt, release: other.releaseRt } })
+    }
+  }
+  if (!magnetNumEq(initial.deadband.top, final.deadband.top) || !magnetNumEq(initial.deadband.bottom, final.deadband.bottom)) {
+    diffs.push({ kind: 'deadband', initial: initial.deadband, current: final.deadband })
+  }
+  return diffs
+}
+
+/** 失败/残留差异时：仅用初始快照把 F12 的 travel/RT 与 deadband 写回，再只读核对（不触碰其它键）。 */
+async function restoreMagneticInitial(
+  keyboard: KeyboardControlService,
+  deviceKey: string,
+  initial: KeyboardMagneticState,
+  record: (step: string, ok: boolean, detail: Record<string, unknown>) => void,
+  fallbackDiffs: MagnetDiffItem[],
+): Promise<{ restored: boolean; remaining: MagnetDiffItem[] }> {
+  try {
+    const f12 = initial.keys.find((key) => key.row === 0 && key.col === 14)
+    if (f12) {
+      try {
+        const res = await keyboard.changeMagnetic({ deviceKey, operation: 'travel-key', target: { row: 0, col: 14 }, travel: f12.point })
+        record('restore-travel-key', res.ok && res.status === 'verified', { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null })
+      } catch (error) { record('restore-travel-key', false, e4ErrorOf(error)) }
+      try {
+        const res = await keyboard.changeMagnetic({ deviceKey, operation: 'rt-key', target: { row: 0, col: 14 }, rt: { on: f12.rtOn, press: f12.pressRt, release: f12.releaseRt } })
+        record('restore-rt-key', res.ok && res.status === 'verified', { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null })
+      } catch (error) { record('restore-rt-key', false, e4ErrorOf(error)) }
+    }
+    try {
+      const res = await keyboard.changeMagnetic({ deviceKey, operation: 'deadband', deadband: { top: initial.deadband.top, bottom: initial.deadband.bottom } })
+      record('restore-deadband', res.ok && res.status === 'verified', { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null })
+    } catch (error) { record('restore-deadband', false, e4ErrorOf(error)) }
+    const after = await keyboard.readMagnetic(deviceKey)
+    const diffs = magneticDiff(initial, after)
+    return { restored: diffs.length === 0, remaining: diffs }
+  } catch (error) {
+    record('restore-magnetic', false, e4ErrorOf(error))
+    return { restored: false, remaining: fallbackDiffs }
+  }
+}
+
+/**
+ * app 层磁轴 E4（RS7；只改 F12 与全局 deadband）：
+ * 快照全量（travel/RT/deadband）→ travel F12 → 2.00mm（raw 200）→ 回读 → 恢复初始值 → 回读 →
+ * RT F12 → 0.60/0.60（raw 60/60）→ 回读 → 恢复初始值 → 回读 → deadband → 0.20/0.20（raw 20/20）→ 回读 → 恢复初始值 → 回读 →
+ * 最终全量 diff=[]；任一步失败/有差异 → 以初始快照（=首次读取保存的基线）写回 F12 travel/RT + deadband 并回读确认。
+ * 无 --confirm-write 时只读全量快照（不发送任何 SET）。
+ */
+async function runMagneticE4Mode(): Promise<void> {
+  const startedAt = Date.now()
+  const outDir = join(app.getAppPath(), '..', 'tools', 'atk-verify', 'out')
+  mkdirSync(outDir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const runtime = createRuntime()
+  const keyboard = runtime.keyboard
+  const deviceKey = E4_KEYMAP_DEVICE_KEY
+  const target = { row: 0, col: 14 }
+  const steps: E4Step[] = []
+  const record = (step: string, ok: boolean, detail: Record<string, unknown>): void => {
+    steps.push({ step, ok, ...detail })
+  }
+  const writeMode = isConfirmWrite
+  let failed = false
+  let initial: KeyboardMagneticState | null = null
+  let initialF12: MagnetKeyValue | null = null
+  let initialDeadband: { top: number; bottom: number } | null = null
+  let initialFile: string | null = null
+  let finalDiff: MagnetDiffItem[] = []
+  let restored: boolean | null = null
+  let exitCode = 1
+  const runStep = async (step: string, fn: () => Promise<{ ok: boolean; detail: Record<string, unknown> }>): Promise<boolean> => {
+    if (failed) return false
+    try {
+      const outcome = await fn()
+      record(step, outcome.ok, outcome.detail)
+      if (!outcome.ok) failed = true
+      return outcome.ok
+    } catch (error) {
+      record(step, false, e4ErrorOf(error))
+      failed = true
+      return false
+    }
+  }
+
+  // 1) 只读全量快照（不写设备）
+  try {
+    initial = await keyboard.readMagnetic(deviceKey)
+    const f12 = initial.keys.find((key) => key.row === 0 && key.col === 14) ?? null
+    if (!f12) throw new Error('初始磁轴快照缺少 F12 键位')
+    initialF12 = { point: f12.point, pressRt: f12.pressRt, releaseRt: f12.releaseRt, rtOn: f12.rtOn }
+    initialDeadband = { top: initial.deadband.top, bottom: initial.deadband.bottom }
+    initialFile = join(outDir, 'magnetic-e4-before-' + stamp + '.json')
+    writeFileSync(initialFile, JSON.stringify({ capturedAt: new Date().toISOString(), deviceKey, f12: initialF12, deadband: initialDeadband, baseline: initial.baseline ?? null, ranges: initial.ranges, keys: initial.keys }, null, 2), 'utf8')
+    record('snapshot-magnetic', true, { f12: initialF12, deadband: initialDeadband, baselinePresent: initial.baseline !== undefined, ranges: initial.ranges, keyCount: initial.keys.length, advancedSlots: initial.advancedSlots.length, file: initialFile })
+  } catch (error) {
+    record('snapshot-magnetic', false, e4ErrorOf(error))
+    failed = true
+  }
+
+  if (!writeMode || failed || !initial || !initialF12 || !initialDeadband) {
+    const dryRun = {
+      ok: !failed,
+      dryRun: !writeMode,
+      deviceKey,
+      f12: initialF12,
+      deadband: initialDeadband,
+      steps,
+      finalDiff: [],
+      elapsedMs: Date.now() - startedAt,
+      message: writeMode ? '磁轴快照失败，未发送任何写入' : '未传 --confirm-write：仅只读快照，未发送任何写入；加 --confirm-write 执行磁轴 E4 写入验证',
+    }
+    process.stdout.write('MAGNETIC_E4_RESULT=' + JSON.stringify(dryRun) + '\n')
+    runtime.hid.stop()
+    app.exit(failed ? 2 : 0)
+    return
+  }
+
+  const initialPoint = initialF12.point
+  const initialRt = { on: initialF12.rtOn, press: initialF12.pressRt, release: initialF12.releaseRt }
+  const initialDb = initialDeadband
+  const travelTarget = 2.0
+  const rtTarget = { on: initialF12.rtOn, press: 0.6, release: 0.6 }
+  const deadbandTarget = { top: 0.2, bottom: 0.2 }
+  const readbackOf = (res: KeyboardMagneticChangeResult): Record<string, unknown> => ({
+    f12Travel: res.readback?.travels[14] ?? null,
+    f12Rt: res.readback?.rts[14] ?? null,
+    deadband: res.readback?.deadband ?? null,
+  })
+  const rtMatches = (actual: { on: boolean; press: number; release: number } | undefined, expected: { on: boolean; press: number; release: number }): boolean =>
+    actual !== undefined && actual.on === expected.on && magnetNumEq(actual.press, expected.press) && magnetNumEq(actual.release, expected.release)
+  const dbMatches = (actual: { top: number; bottom: number } | undefined, expected: { top: number; bottom: number }): boolean =>
+    actual !== undefined && magnetNumEq(actual.top, expected.top) && magnetNumEq(actual.bottom, expected.bottom)
+
+  // 2) travel F12 → 2.00mm（raw 200）；仅写 F12
+  await runStep('travel-f12-to-2.00', async () => {
+    const res = await keyboard.changeMagnetic({ deviceKey, operation: 'travel-key', target: { ...target }, travel: travelTarget })
+    const rb = res.readback?.travels[14]
+    return { ok: res.ok && res.status === 'verified' && rb !== undefined && magnetNumEq(rb, travelTarget), detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, before: { f12Travel: res.before?.travels[14] ?? null }, readback: readbackOf(res), expect: { f12Travel: travelTarget } } }
+  })
+  // 3) 恢复 travel F12 → 初始值
+  await runStep('restore-travel-f12', async () => {
+    const res = await keyboard.changeMagnetic({ deviceKey, operation: 'travel-key', target: { ...target }, travel: initialPoint })
+    const rb = res.readback?.travels[14]
+    return { ok: res.ok && res.status === 'verified' && rb !== undefined && magnetNumEq(rb, initialPoint), detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, readback: readbackOf(res), expect: { f12Travel: initialPoint } } }
+  })
+  // 4) RT F12 → 0.60/0.60（raw 60/60）；on 保持初始
+  await runStep('rt-f12-to-0.60', async () => {
+    const res = await keyboard.changeMagnetic({ deviceKey, operation: 'rt-key', target: { ...target }, rt: { ...rtTarget } })
+    return { ok: res.ok && res.status === 'verified' && rtMatches(res.readback?.rts[14], rtTarget), detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, before: { f12Rt: res.before?.rts[14] ?? null }, readback: readbackOf(res), expect: { f12Rt: rtTarget } } }
+  })
+  // 5) 恢复 RT F12 → 初始值
+  await runStep('restore-rt-f12', async () => {
+    const res = await keyboard.changeMagnetic({ deviceKey, operation: 'rt-key', target: { ...target }, rt: { ...initialRt } })
+    return { ok: res.ok && res.status === 'verified' && rtMatches(res.readback?.rts[14], initialRt), detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, readback: readbackOf(res), expect: { f12Rt: initialRt } } }
+  })
+  // 6) deadband → 0.20/0.20（raw 20/20；全局）
+  await runStep('deadband-to-0.20', async () => {
+    const res = await keyboard.changeMagnetic({ deviceKey, operation: 'deadband', deadband: { ...deadbandTarget } })
+    return { ok: res.ok && res.status === 'verified' && dbMatches(res.readback?.deadband, deadbandTarget), detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, before: { deadband: res.before?.deadband ?? null }, readback: readbackOf(res), expect: { deadband: deadbandTarget } } }
+  })
+  // 7) 恢复 deadband → 初始值
+  await runStep('restore-deadband', async () => {
+    const res = await keyboard.changeMagnetic({ deviceKey, operation: 'deadband', deadband: { ...initialDb } })
+    return { ok: res.ok && res.status === 'verified' && dbMatches(res.readback?.deadband, initialDb), detail: { status: res.status, code: res.code ?? null, message: res.message, restored: res.restored ?? null, readback: readbackOf(res), expect: { deadband: initialDb } } }
+  })
+
+  // 8) 最终全量回读 + 与初始快照比较；失败/有差异 → 写回初始值并回读确认
+  try {
+    const finalRead = await keyboard.readMagnetic(deviceKey)
+    finalDiff = magneticDiff(initial, finalRead)
+    record('final-magnetic-identical', finalDiff.length === 0, { diffCount: finalDiff.length, diff: finalDiff, readAt: finalRead.readAt })
+  } catch (error) {
+    record('final-magnetic-read', false, e4ErrorOf(error))
+    failed = true
+  }
+  if (failed || finalDiff.length > 0) {
+    const rec = await restoreMagneticInitial(keyboard, deviceKey, initial, record, finalDiff)
+    restored = rec.restored
+    finalDiff = rec.remaining
+    record('restore-confirmed', rec.restored, { remainingDiffCount: rec.remaining.length, remainingDiff: rec.remaining })
+  }
+
+  exitCode = !failed && finalDiff.length === 0 ? 0 : 1
+  const result = {
+    ok: exitCode === 0,
+    dryRun: false,
+    deviceKey,
+    initial: { f12: initialF12, deadband: initialDeadband },
+    steps,
+    finalDiff,
+    restored,
+    initialFile,
+    elapsedMs: Date.now() - startedAt,
+    at: new Date().toISOString(),
+  }
+  const resultFile = join(outDir, 'magnetic-e4-result-' + stamp + '.json')
+  writeFileSync(resultFile, JSON.stringify(result, null, 2), 'utf8')
+  process.stdout.write('MAGNETIC_E4_RESULT=' + JSON.stringify(result) + '\n')
+  process.stdout.write('MAGNETIC_E4_FILE=' + resultFile + '\n')
+  runtime.hid.stop()
+  app.exit(exitCode)
+}
 void app.whenReady().then(async () => {
   if (dataDirArg) {
     try {
@@ -1708,6 +2286,14 @@ void app.whenReady().then(async () => {
   }
   if (isResourcesCheckMode) {
     await runResourcesCheckMode()
+    return
+  }
+  if (isKeymapE4Mode) {
+    await runKeymapE4Mode()
+    return
+  }
+  if (isMagneticE4Mode) {
+    await runMagneticE4Mode()
     return
   }
   if (isHubProbeMode) {
@@ -1834,7 +2420,15 @@ void app.whenReady().then(async () => {
     void runtime.resourceHub.checkAll()
   }, RESOURCE_CHECK_INTERVAL_MS)
   resourcePeriodicTimer.unref?.()
-  void runtime.hid.start().then(() => runtime.profiles.syncAllConnected())
+  void runtime.hid.start().then(async () => {
+    try {
+      await runtime.profiles.syncAllConnected()
+    } catch (error) {
+      process.stdout.write('PROFILE_RECONNECT_ERROR=' + JSON.stringify({ message: error instanceof Error ? error.message : String(error) }) + '\n')
+    }
+    // 启动自动恢复：已连接且 keymapWrite 门禁开 + 有 active 按键配置时写回（不阻塞启动；无 active/不支持 → 跳过）
+    await reapplyKeymapsForDevices(null, 'startup')
+  })
   void automation.initialize(settings).catch((error: unknown) => {
     process.stdout.write(`AUTOMATION_INIT_ERROR=${JSON.stringify({ message: error instanceof Error ? error.message : String(error) })}\n`)
   })

@@ -11,10 +11,15 @@ import {
   type Rs7ResponseKind,
 } from './rs7-keyboard-protocol'
 
+/** 响应匹配函数：按响应首字节/偏移自定义匹配（忽略噪声报告）。 */
+export type Rs7ResponseMatcher = (report: Uint8Array) => boolean
+
 /** 最小传输接口：由 node-hid 传输或单测 Fake 实现。 */
 export interface Rs7KeyboardTransport {
   send(report: Uint8Array, timeoutMs?: number): Promise<void>
   exchange(report: Uint8Array, expect: Rs7ResponseKind, timeoutMs?: number): Promise<Uint8Array>
+  /** 发送并按匹配函数等待响应（改键/磁轴等新命令使用；回报率/灯光仍用 exchange）。 */
+  exchangeMatch(report: Uint8Array, match: Rs7ResponseMatcher, timeoutMs?: number): Promise<Uint8Array>
 }
 
 /**

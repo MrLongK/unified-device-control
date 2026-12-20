@@ -1454,7 +1454,13 @@ async function runResourcesUiSmokeMode(): Promise<void> {
     })
     const initialText = await bodyText()
     check('settings-cards-rendered', initialOk, initialText.replace(/\s+/g, ' ').slice(0, 220))
-    check('resources-card-fields', initialText.includes('当前版本') && initialText.includes('最近检查') && initialText.includes('尚未检查') && initialText.includes('检查更新'))
+    // 资源卡不重复显示版本（版本在「关于」）；校验检查更新入口与最近检查/状态初始态
+    check(
+      'resources-card-fields',
+      initialText.includes('最近检查') &&
+        initialText.includes('尚未检查') &&
+        (initialText.includes('检查更新') || initialText.includes('检查新版本')),
+    )
     await shot('resources-settings-initial.png')
     const initialButtons = await buttonLabels()
     check(

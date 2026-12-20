@@ -106,8 +106,29 @@ describe('C1 ProfileService（伪键盘/伪身份，不触达真实设备）', (
     expect(device?.profiles).toHaveLength(1)
     expect(device?.profiles[0]?.name).toBe('默认配置')
     expect(device?.profiles[0]?.isActive).toBe(true)
+    // 全新电脑/无设备：不应凭空播种开发机型号的档案（跨电脑数据隔离）
     const offline = await createService(new FakeKeyboard(), false).service.snapshot()
-    expect(offline.devices.find((item) => item.deviceKey === RS7_KEY)?.connected).toBe(false)
+    expect(offline.devices.find((item) => item.deviceKey === RS7_KEY)).toBeUndefined()
+    expect(offline.devices).toEqual([])
+  })
+
+  it('已有档案的设备在断开后仍保留可见（不删除用户配置与历史资料）', async () => {
+    const keyboard = new FakeKeyboard()
+    let connected = true
+    const service = new ProfileService({
+      store: new ProfileStore(tempDir(), tickClock()),
+      identity: { map: () => identityMap(connected)() },
+      keyboard,
+      emit: () => undefined,
+    })
+    const connectedSnap = await service.snapshot()
+    expect(connectedSnap.devices.find((item) => item.deviceKey === RS7_KEY)?.connected).toBe(true)
+
+    connected = false
+    const offlineSnap = await service.snapshot()
+    const device = offlineSnap.devices.find((item) => item.deviceKey === RS7_KEY)
+    expect(device?.connected).toBe(false)
+    expect(device?.profiles.length).toBeGreaterThan(0)
   })
 
   it('选择档位 → 自动保存并自动写入 → 回读确认 → 状态已应用', async () => {

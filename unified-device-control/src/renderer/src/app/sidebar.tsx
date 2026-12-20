@@ -5,6 +5,7 @@ import { DEVICE_CONNECTION_META } from '../lib/hub-view'
 import { catalogGroupFor, displayNameFor } from '../lib/device-catalog'
 import { useI18n } from '../i18n'
 import { ROUTES, type RouteDef, type RouteId } from './routes'
+import { useDemoMode } from '../lib/demo-mode'
 import { StatusDot } from '../components/ui/badge'
 import { cn } from '../lib/utils'
 
@@ -66,6 +67,7 @@ export function Sidebar({
 }): React.JSX.Element {
   const { t } = useI18n()
   const { hubs, showcase, catalog, activeDeviceKey, setActiveDeviceKey, loading } = useHubStore()
+  const demoMode = useDemoMode()
   const devices = useMemo(
     () => showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard'),
     [showcase],
@@ -73,7 +75,8 @@ export function Sidebar({
   const verifiedHubCount = hubs.filter((hub) => hub.embed.state === 'verified').length
   const verifiedHub = verifiedHubCount > 0
   const workspaceRoutes = ROUTES.filter((item) => item.group === 'workspace')
-  const legacyRoutes = ROUTES.filter((item) => item.group === 'legacy')
+  // 演示页（Mock 示例数据）只在开发构建或用户主动开启演示模式时出现
+  const legacyRoutes = demoMode ? ROUTES.filter((item) => item.group === 'legacy') : []
   const systemRoutes = ROUTES.filter((item) => item.group === 'system')
 
   return (

@@ -118,7 +118,6 @@ export function HubStoreProvider({ children }: { children: React.ReactNode }): R
 
   useEffect(() => {
     const devices = showcase.filter((item) => item.kind === 'mouse' || item.kind === 'keyboard')
-    if (devices.length === 0) return
     setActiveDeviceKeyState((current) => {
       if (current && devices.some((item) => item.key === current)) return current
       const connected = devices.find((item) => item.connection === 'connected')

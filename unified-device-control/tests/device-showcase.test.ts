@@ -44,7 +44,7 @@ function asset(status: HubAsset['status'], sourceUrl: string | null): HubAsset {
   }
 }
 
-describe('deriveShowcaseEntries（首页键鼠与连接状态）', () => {
+describe('deriveShowcaseEntries（首页只展示本机当前在连设备）', () => {
   const rs7 = identified('hid:373b:1044:atk-rs7-rgb', 'atk.aero-rs7-rgb', 'keyboard')
   const z1 = identified('hid:373b:101b:atk-mouse-8k-dongle', 'atk.mouse-liekong-z1', 'mouse')
   const horizon = identified('hid:373b:120c:atk-horizon', 'atk.horizon', 'other')
@@ -55,64 +55,47 @@ describe('deriveShowcaseEntries（首页键鼠与连接状态）', () => {
       rules: MODEL_RULES,
       identities: [rs7, z1, horizon],
       discovery: {},
-      presence: {},
       now: NOW,
     })
+    // 保持注册表型号顺序（键盘在前）；同型号多台按 deviceKey 稳定排序
     expect(entries.map((entry) => entry.modelId)).toEqual(['atk.aero-rs7-rgb', 'atk.mouse-liekong-z1'])
     expect(entries.map((entry) => entry.kind)).toEqual(['keyboard', 'mouse'])
     expect(entries.every((entry) => entry.connection === 'connected')).toBe(true)
   })
 
-  it('已连接时记录发现时间并写入 seen；缺席的无线型号为休眠，缺席的有线型号为未连接', () => {
-    const presence: Record<string, DevicePresenceRecord> = {
-      'atk.mouse-liekong-z1': {
-        modelId: 'atk.mouse-liekong-z1',
-        deviceKey: z1.deviceKey,
-        kind: 'mouse',
-        lastSeenAt: '2026-12-18T09:00:00.000Z',
-      },
-      'atk.aero-rs7-rgb': {
-        modelId: 'atk.aero-rs7-rgb',
-        deviceKey: rs7.deviceKey,
-        kind: 'keyboard',
-        lastSeenAt: '2026-12-18T09:00:00.000Z',
-      },
-    }
+  it('已连接时记录发现时间并写入 seen；没有本机身份结果的型号不出现在列表里（断开即移除）', () => {
     const connected = deriveShowcaseEntries({
       hubs: HUB_ENTRIES,
       rules: MODEL_RULES,
       identities: [rs7, z1],
       discovery: {},
-      presence,
       now: NOW,
     })
+    expect(connected.entries.map((entry) => entry.deviceKey)).toEqual([rs7.deviceKey, z1.deviceKey])
+    expect(connected.entries.every((entry) => entry.connection === 'connected' && entry.lastSeenAt === NOW)).toBe(true)
     expect(connected.seen.map((entry) => entry.modelId)).toEqual(['atk.aero-rs7-rgb', 'atk.mouse-liekong-z1'])
-    expect(connected.entries.every((entry) => entry.lastSeenAt === NOW)).toBe(true)
 
+    // 新电脑/设备全部断开：任何历史发现记录都不能让型号重新出现在首页
     const absent = deriveShowcaseEntries({
       hubs: HUB_ENTRIES,
       rules: MODEL_RULES,
       identities: [],
       discovery: {},
-      presence,
       now: NOW,
     })
-    const byModel = new Map(absent.entries.map((entry) => [entry.modelId, entry]))
-    expect(byModel.get('atk.mouse-liekong-z1')?.connection).toBe('sleeping')
-    expect(byModel.get('atk.aero-rs7-rgb')?.connection).toBe('disconnected')
+    expect(absent.entries).toEqual([])
     expect(absent.seen).toEqual([])
   })
 
-  it('无发现历史的型号为未连接；无线判断与歧义型号处理正确', () => {
+  it('不在本机身份结果里的型号（含历史存在过）不显示；无线判断与歧义型号处理正确', () => {
     const { entries } = deriveShowcaseEntries({
       hubs: HUB_ENTRIES,
       rules: MODEL_RULES,
       identities: [],
       discovery: {},
-      presence: {},
       now: NOW,
     })
-    expect(entries.every((entry) => entry.connection === 'disconnected')).toBe(true)
+    expect(entries).toEqual([])
     expect(isWirelessConnection('USB 有线')).toBe(false)
     expect(isWirelessConnection('2.4G 无线（经 8K 接收器 0x101B）')).toBe(true)
     const ambiguous: IdentityResult = {
@@ -125,6 +108,18 @@ describe('deriveShowcaseEntries（首页键鼠与连接状态）', () => {
       note: '',
     }
     expect(resolvedShowcaseModelId(ambiguous)).toBeNull()
+  })
+
+  it('同一型号连接多台时按 deviceKey 逐台输出并写入 seen', () => {
+    const second = identified('hid:373b:1044:atk-rs7-rgb-2', 'atk.aero-rs7-rgb', 'keyboard')
+    const { entries } = deriveShowcaseEntries({
+      hubs: HUB_ENTRIES,
+      rules: MODEL_RULES,
+      identities: [rs7, second],
+      discovery: {},
+      now: NOW,
+    })
+    expect(entries.map((entry) => entry.deviceKey)).toEqual([second.deviceKey, rs7.deviceKey].sort((a, b) => a.localeCompare(b)))
   })
 })
 
@@ -166,9 +161,9 @@ describe('HubShowcaseService（组装官方名称/资源与状态）', () => {
     })
     const items = await service.list()
     expect(() => deviceShowcaseSchema.parse(items)).not.toThrow()
-    expect(items.map((item) => item.kind)).toEqual(['keyboard', 'mouse'])
+    // 只输出本机当前身份结果中的在连设备；本机未连接的型号不出现在首页
+    expect(items.map((item) => item.kind)).toEqual(['keyboard'])
     const rs7Item = items.find((item) => item.modelId === 'atk.aero-rs7-rgb')
-    const z1Item = items.find((item) => item.modelId === 'atk.mouse-liekong-z1')
     expect(rs7Item).toMatchObject({
       key: 'atk-hub:atk.aero-rs7-rgb',
       hubId: 'atk-hub',
@@ -181,13 +176,34 @@ describe('HubShowcaseService（组装官方名称/资源与状态）', () => {
     })
     expect(rs7Item?.brandLogo.status).toBe('loaded')
     expect(rs7Item?.productImage.status).toBe('loaded')
-    expect(z1Item).toMatchObject({
-      displayName: 'ATK Mouse 8K Dongle',
-      kind: 'mouse',
-      connection: 'disconnected',
-      deviceKey: null,
-    })
-    expect(z1Item?.productImage.status).toBe('failed')
+    expect(items.some((item) => item.modelId === 'atk.mouse-liekong-z1')).toBe(false)
     expect(recorded).toHaveLength(1)
+  })
+
+  it('不同电脑（空 HID / 空身份结果）不会看到开发机设备：列表为空', async () => {
+    const service = new HubShowcaseService({
+      hubs: HUB_ENTRIES,
+      rules: MODEL_RULES,
+      identity: { map: () => Promise.resolve([]) },
+      hid: {
+        getSnapshot: () => ({
+          capturedAt: NOW,
+          readOnly: true,
+          deviceCount: 0,
+          interfaceCount: 0,
+          devices: [],
+          locks: [],
+          warnings: [],
+        }),
+      },
+      assets: {
+        getDisplayName: () => null,
+        getBrandLogo: () => Promise.reject(new Error('should not be called')),
+        getProductImage: () => Promise.reject(new Error('should not be called')),
+      },
+      presence: { snapshot: () => ({}), record: () => undefined },
+      now: () => NOW,
+    })
+    await expect(service.list()).resolves.toEqual([])
   })
 })

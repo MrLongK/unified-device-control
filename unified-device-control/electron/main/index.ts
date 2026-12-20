@@ -693,93 +693,177 @@ async function runS6KeyboardVerifyMode(): Promise<void> {
 }
 
 /**
- * S6-R1 界面回归 smoke：在真实运行窗口中加载设备详情页（显示隐藏窗口），
- * 经 preload → IPC → KeyboardControlService → RS7 协议接口读到当前回报率，
- * 并检查界面文本、档位按钮与状态提示。只读（GET），不触发写入。
+ * S6-R1 界面回归 smoke（独立功能页版）：真实运行窗口中从首页点击 RS7 卡片进入设备详情，
+ * 检查功能入口（键盘改键/磁轴设置/回报率/灯光（原始值）），再经入口进入
+ * 「回报率」「灯光」独立页面验证档位按钮、只读原始值与状态提示；只读（GET），不触发写入。
+ * 无 RS7 连接时输出 connected=false 并判定失败。
  */
 async function runKeyboardUiSmokeMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
   const window = createWindow({ show: false, width: 1440, height: 900 })
   const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const exec = <T,>(script: string): Promise<T> => window.webContents.executeJavaScript(script, true) as Promise<T>
+  const load = async (route: string): Promise<void> => {
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route, theme: 'dark' } })
+    await pause(700)
+  }
   try {
-    await window.loadFile(join(__dirname, '../renderer/index.html'), {
-      query: { route: 'device', theme: 'dark' },
+    const items = await runtime.showcase.list()
+    const connected = items.some((item) => item.modelId === 'atk.aero-rs7-rgb' && item.connection === 'connected')
+
+    // 1) 首页 → 点击 RS7 键盘卡片（activeDeviceKey = 该设备），进入设备详情
+    await load('devices')
+    const cardDeadline = Date.now() + 12000
+    let opened = false
+    while (Date.now() < cardDeadline && !opened) {
+      opened = await exec<boolean>(
+        `(() => {
+          const card = Array.from(document.querySelectorAll('[data-testid="home-device-card"]')).find((el) => el.getAttribute('data-device-kind') === 'keyboard')
+          if (!card) return false
+          card.click()
+          return true
+        })()`,
+      )
+      if (!opened) await pause(300)
+    }
+    if (!opened) {
+      process.stdout.write(`KEYBOARD_UI_SMOKE=${JSON.stringify({ ok: false, connected, reason: 'RS7 卡片未出现' }, null, 2)}\n`)
+      process.exitCode = 1
+      return
+    }
+
+    const readEntries = () =>
+      exec<string[]>(
+        `Array.from(document.querySelectorAll('[data-testid="detail-feature-entry"]')).map((el) => (el.textContent || '').trim())`,
+      )
+    const waitFor = async (read: () => Promise<boolean>, timeoutMs = 12000): Promise<boolean> => {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        if (await read()) return true
+        await pause(250)
+      }
+      return await read()
+    }
+    const clickButton = (label: string): Promise<boolean> =>
+      exec<boolean>(
+        `(() => {
+          const button = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === ${JSON.stringify(label)})
+          if (!button) return false
+          button.click()
+          return true
+        })()`,
+      )
+
+    // 设备详情：只保留概览与功能入口（不再堆叠回报率/灯光/改键控件）
+    // 能力门控来自真实 IPC getKeyboardFeatureSupport，入口需等支持探测完成后才出现
+    const expectEntries = ['键盘改键', '磁轴设置', '回报率', '灯光（原始值）']
+    let detailEntries: string[] = []
+    await waitFor(async () => {
+      detailEntries = await readEntries()
+      return expectEntries.every((label) => detailEntries.some((entry) => entry.includes(label)))
     })
-    await pause(600)
-    const readState = (): Promise<{
+    const entriesOk = expectEntries.every((label) => detailEntries.some((entry) => entry.includes(label)))
+    const overviewEntries = [...detailEntries]
+
+    // 点击「回报率」入口 → 独立回报率页（保持同一设备上下文）
+    const rateEntryClicked = await exec<boolean>(
+      `(() => {
+        const entry = Array.from(document.querySelectorAll('[data-testid="detail-feature-entry"]')).find((el) => (el.textContent || '').includes('回报率'))
+        if (!entry) return false
+        entry.click()
+        return true
+      })()`,
+    )
+    const readRate = () => exec<{
       hasSection: boolean
       hasRate: boolean
-      hasStatus: boolean
       statusText: string
       rateText: string
-      hasLighting: boolean
-      lightingText: string
       buttons: Array<{ label: string; disabled: boolean; pressed: boolean }>
       sectionText: string
-    }> =>
-      window.webContents.executeJavaScript(
-        `(() => {
-          const findCard = (title) => {
-            const heading = Array.from(document.querySelectorAll('h3')).find((el) => (el.textContent || '').trim() === title)
-            return heading ? heading.parentElement?.parentElement?.parentElement ?? null : null
-          }
-          const card = findCard('回报率')
-          const lightingCard = findCard('灯光（原始值）')
-          const status = document.querySelector('[role="status"]')
-          const buttons = Array.from(document.querySelectorAll('button')).filter((b) => /Hz$/.test(b.textContent || '')).map((b) => ({
-            label: (b.textContent || '').trim(),
-            disabled: b.disabled,
-            pressed: b.getAttribute('aria-pressed') === 'true',
-          }))
-          const rateText = (document.body.textContent || '').match(/\\d+ Hz/)?.[0] || ''
-          return {
-            hasSection: !!card,
-            hasRate: /\\d+ Hz/.test(document.body.textContent || ''),
-            hasStatus: !!status,
-            statusText: status ? (status.textContent || '').trim() : '',
-            rateText,
-            hasLighting: !!lightingCard,
-            lightingText: lightingCard ? (lightingCard.textContent || '').slice(0, 400) : '',
-            buttons,
-            sectionText: card ? (card.textContent || '').slice(0, 400) : '',
-          }
-        })()`,
-        true,
-      )
-    let state = await readState()
-    const deadline = Date.now() + 12000
-    while (
-      Date.now() < deadline &&
-      (!state.hasSection ||
-        (state.statusText !== '读取成功' && state.statusText !== '未连接') ||
-        !state.hasLighting ||
-        !state.lightingText.includes('读取成功'))
-    ) {
-      await pause(300)
-      state = await readState()
-    }
-    const buttons = state.buttons
+    }>(`(() => {
+      const findCard = (title) => {
+        const heading = Array.from(document.querySelectorAll('h3')).find((el) => (el.textContent || '').trim() === title)
+        return heading ? heading.parentElement?.parentElement?.parentElement ?? null : null
+      }
+      const card = findCard('回报率')
+      const status = document.querySelector('[role="status"]')
+      const buttons = Array.from(document.querySelectorAll('button')).filter((b) => /Hz$/.test(b.textContent || '')).map((b) => ({
+        label: (b.textContent || '').trim(),
+        disabled: b.disabled,
+        pressed: b.getAttribute('aria-pressed') === 'true',
+      }))
+      const rateText = (document.body.textContent || '').match(/\\d+ Hz/)?.[0] || ''
+      return {
+        hasSection: !!card,
+        hasRate: /\\d+ Hz/.test(document.body.textContent || ''),
+        statusText: status ? (status.textContent || '').trim() : '',
+        rateText,
+        buttons,
+        sectionText: card ? (card.textContent || '').slice(0, 400) : '',
+      }
+    })()`)
+    let rateState = await readRate()
+    await waitFor(async () => {
+      rateState = await readRate()
+      return rateState.hasSection && (rateState.statusText === '读取成功' || rateState.statusText === '未连接')
+    })
     const hasFourRates = ['1000 Hz', '2000 Hz', '4000 Hz', '8000 Hz'].every((label) =>
-      buttons.some((b) => b.label === label),
+      rateState.buttons.some((b) => b.label === label),
     )
-    const lightingOk =
-      state.hasLighting &&
-      state.lightingText.includes('读取成功') &&
-      state.lightingText.includes('模式（原始值）') &&
-      state.lightingText.includes('127') &&
-      state.lightingText.includes('255, 0, 0') &&
-      state.lightingText.includes('亮度（原始值）') &&
-      state.lightingText.includes('只读')
-    const ok =
-      state.hasSection &&
-      state.hasRate &&
+    const rateOk =
+      rateEntryClicked &&
+      rateState.hasSection &&
+      rateState.hasRate &&
       hasFourRates &&
-      state.statusText.includes('读取成功') &&
-      buttons.some((b) => b.pressed) &&
-      lightingOk
+      rateState.statusText.includes('读取成功') &&
+      rateState.buttons.some((b) => b.pressed)
+
+    // 返回设备详情 → 点击「灯光（原始值）」入口 → 独立灯光页（只读）
+    const backFromRate = await clickButton('返回')
+    await waitFor(async () => {
+      detailEntries = await readEntries()
+      return detailEntries.some((entry) => entry.includes('灯光（原始值）'))
+    })
+    const lightEntryClicked = await exec<boolean>(
+      `(() => {
+        const entry = Array.from(document.querySelectorAll('[data-testid="detail-feature-entry"]')).find((el) => (el.textContent || '').includes('灯光（原始值）'))
+        if (!entry) return false
+        entry.click()
+        return true
+      })()`,
+    )
+    const readLighting = () => exec<{
+      hasLighting: boolean
+      lightingText: string
+    }>(`(() => {
+      const heading = Array.from(document.querySelectorAll('h3')).find((el) => (el.textContent || '').trim() === '灯光（原始值）')
+      const card = heading ? heading.parentElement?.parentElement?.parentElement ?? null : null
+      return {
+        hasLighting: !!card,
+        lightingText: card ? (card.textContent || '').slice(0, 400) : '',
+      }
+    })()`)
+    let lightState = await readLighting()
+    await waitFor(async () => {
+      lightState = await readLighting()
+      return lightState.hasLighting && lightState.lightingText.includes('读取成功')
+    })
+    const lightingOk =
+      backFromRate &&
+      lightEntryClicked &&
+      lightState.hasLighting &&
+      lightState.lightingText.includes('读取成功') &&
+      lightState.lightingText.includes('模式（原始值）') &&
+      lightState.lightingText.includes('127') &&
+      lightState.lightingText.includes('255, 0, 0') &&
+      lightState.lightingText.includes('亮度（原始值）') &&
+      lightState.lightingText.includes('只读')
+
+    const ok = connected && opened && entriesOk && rateOk && lightingOk
     process.stdout.write(
-      `KEYBOARD_UI_SMOKE=${JSON.stringify({ ok, ...state }, null, 2)}\n`,
+      `KEYBOARD_UI_SMOKE=${JSON.stringify({ ok, connected, detailEntries: overviewEntries, rateState, lightState }, null, 2)}\n`,
     )
     if (!ok) process.exitCode = 1
   } catch (error) {
@@ -809,15 +893,22 @@ async function runUiRoutesSmokeMode(): Promise<void> {
   const expectations: Array<[string, string]> = [
     ['devices', '我的设备'],
     ['device', '设备详情'],
+    ['deviceInfo', '设备信息'],
+    ['keymap', '键盘改键'],
+    ['magnetic', '磁轴设置'],
+    ['rate', '回报率'],
+    ['lighting', '灯光（原始值）'],
     ['library', '设备库'],
     ['hub', '原厂 Hub'],
     ['settings', '外观'],
     ['diagnostics', '设备扫描'],
-    ['mouse', '鼠标控制'],
-    ['keyboard', '磁轴键盘'],
     ['profiles', '配置中心'],
+    // 演示页默认不出现：正式构建未开启演示模式时访问演示路由回到设备首页
+    ['mouse', '我的设备'],
+    ['keyboard', '我的设备'],
   ]
   const results: Array<{ route: string; ok: boolean; text: string; error?: string }> = []
+  let demoModeResults = { mouse: false, keyboard: false }
   let exitCode = 0
   try {
     for (const [route, expected] of expectations) {
@@ -837,6 +928,21 @@ async function runUiRoutesSmokeMode(): Promise<void> {
         ...(ok ? {} : { error: `缺少“${expected}”` }),
       })
     }
+    // 演示模式：正式构建默认隐藏；用户主动开启后演示页出现（可关闭恢复）
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'devices', theme: 'dark' } })
+    await pause(700)
+    await window.webContents.executeJavaScript("window.localStorage.setItem('kmhub.demo-mode', '1')", true)
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'mouse', theme: 'dark' } })
+    await pause(1000)
+    const demoMouseText = String(await window.webContents.executeJavaScript('document.body.innerText', true))
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'keyboard', theme: 'dark' } })
+    await pause(1000)
+    const demoKeyboardText = String(await window.webContents.executeJavaScript('document.body.innerText', true))
+    await window.webContents.executeJavaScript("window.localStorage.removeItem('kmhub.demo-mode')", true)
+    demoModeResults = {
+      mouse: demoMouseText.includes('鼠标控制'),
+      keyboard: demoKeyboardText.includes('磁轴键盘'),
+    }
   } catch (error) {
     exitCode = 2
     consoleErrors.push(describeError(error).message)
@@ -844,8 +950,13 @@ async function runUiRoutesSmokeMode(): Promise<void> {
     runtime.hid.stop()
     if (!window.isDestroyed()) window.destroy()
   }
-  const ok = results.every((item) => item.ok) && consoleErrors.length === 0 && results.length === expectations.length
-  process.stdout.write(`UI_ROUTES_SMOKE=${JSON.stringify({ ok, results, consoleErrors }, null, 2)}\n`)
+  const ok =
+    results.every((item) => item.ok) &&
+    consoleErrors.length === 0 &&
+    results.length === expectations.length &&
+    demoModeResults.mouse &&
+    demoModeResults.keyboard
+  process.stdout.write(`UI_ROUTES_SMOKE=${JSON.stringify({ ok, results, demoModeResults, consoleErrors }, null, 2)}\n`)
   if (!ok && exitCode === 0) exitCode = 1
   app.exit(exitCode)
 }
@@ -1428,11 +1539,17 @@ async function runCaptureMode(): Promise<void> {
     const key = `${size.width}x${size.height}`
     return !onlySizes || onlySizes.includes(key)
   })
+  // 设备功能页需明确当前设备（首项默认可能为鼠标）；截图时按 RS7 展示键盘功能页
+  const deviceBoundPages = new Set(['device', 'deviceInfo', 'keymap', 'magnetic', 'rate', 'lighting'])
+  const rs7ShowcaseKey = 'atk-hub:atk.aero-rs7-rgb'
   const pages = [
     'dashboard',
     'device',
-    'mouse',
-    'keyboard',
+    'deviceInfo',
+    'keymap',
+    'magnetic',
+    'rate',
+    'lighting',
     'profiles',
     'library',
     'hub',
@@ -1445,9 +1562,16 @@ async function runCaptureMode(): Promise<void> {
       for (const page of pages) {
         window.setContentSize(size.width, size.height)
         await window.loadFile(rendererFile, {
-          query: { capture: '1', theme, route: page, size: `${size.width}x${size.height}` },
+          query: {
+            capture: '1',
+            theme,
+            route: page,
+            size: `${size.width}x${size.height}`,
+            ...(deviceBoundPages.has(page) ? { device: rs7ShowcaseKey } : {}),
+          },
         })
-        await new Promise((resolve) => setTimeout(resolve, 3000))
+        // 等待资源/能力探测完成（HID 只读读取与官方资源缓存为异步）
+        await new Promise((resolve) => setTimeout(resolve, 4000))
         const image = await window.webContents.capturePage()
         const fileName = `${size.width}x${size.height}-${theme}-${page}.png`
         writeFileSync(join(outDir, fileName), image.toPNG())

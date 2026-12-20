@@ -72,8 +72,19 @@ export class ProfileService {
     return map
   }
 
-  private ensureDefaults(): void {
-    for (const def of profileDeviceDefs()) this.store.ensureDefault(def.deviceKey, def.modelId)
+  /**
+   * 本机「应展示/应建默认档案」的型号：当前真实连接，或本地已有持久化档案。
+   * 全新电脑/未连接任何已验证型号时不凭空播种开发机型号（否则配置档案页会出现从未连接过的 RS7）；
+   * 已有档案在设备断开后仍保留可见，不删除任何用户配置或历史资料。
+   */
+  private visibleDefs(connected: ReadonlyMap<string, string>): ProfileDeviceDef[] {
+    return profileDeviceDefs().filter(
+      (def) => connected.has(def.modelId) || this.store.profilesFor(def.deviceKey).length > 0,
+    )
+  }
+
+  private ensureDefaultsFor(defs: readonly ProfileDeviceDef[]): void {
+    for (const def of defs) this.store.ensureDefault(def.deviceKey, def.modelId)
   }
 
   private statusFor(profile: DeviceProfileRecord, activeId: string): ProfileStatus {
@@ -130,9 +141,11 @@ export class ProfileService {
   }
 
   /** 空白的当前配置在设备连接时回填设备当前值（作为配置基线），避免默认配置显示为空。 */
-  private async baselineMissing(): Promise<void> {
-    const connected = await this.connectedModelKeys()
-    for (const def of profileDeviceDefs()) {
+  private async baselineMissing(
+    connected: ReadonlyMap<string, string>,
+    defs: readonly ProfileDeviceDef[],
+  ): Promise<void> {
+    for (const def of defs) {
       const connectedKey = connected.get(def.modelId)
       if (!connectedKey) continue
       const active = this.store.activeProfileFor(def.deviceKey)
@@ -152,11 +165,12 @@ export class ProfileService {
   }
 
   async snapshot(): Promise<ProfilesSnapshot> {
-    this.ensureDefaults()
-    await this.baselineMissing()
     const connected = await this.connectedModelKeys()
+    const defs = this.visibleDefs(connected)
+    this.ensureDefaultsFor(defs)
+    await this.baselineMissing(connected, defs)
     return {
-      devices: profileDeviceDefs().map((def) => this.buildDeviceView(def, connected.has(def.modelId))),
+      devices: defs.map((def) => this.buildDeviceView(def, connected.has(def.modelId))),
       backupSettings: this.store.backupSettings(),
       backups: this.store.listBackups(),
     }
@@ -449,8 +463,8 @@ export class ProfileService {
       this.store.createBackup('manual')
       this.store.applyBackup(payload)
       this.store.markAllPending()
-      this.ensureDefaults()
       const connected = await this.connectedModelKeys()
+      this.ensureDefaultsFor(this.visibleDefs(connected))
       let ok = true
       let message = '已恢复备份，等待设备连接'
       let lastResult: WriteAndVerifyResult | null = null

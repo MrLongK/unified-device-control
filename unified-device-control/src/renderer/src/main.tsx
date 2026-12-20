@@ -26,7 +26,7 @@ function Root(): React.JSX.Element {
     <I18nProvider language={settings?.language}>
       <DeviceStoreProvider>
         <HubStoreProvider>
-          <App capture={isCapture} initialRoute={params.get('route')} />
+          <App capture={isCapture} initialRoute={params.get('route')} initialDeviceKey={params.get('device')} />
         </HubStoreProvider>
       </DeviceStoreProvider>
     </I18nProvider>

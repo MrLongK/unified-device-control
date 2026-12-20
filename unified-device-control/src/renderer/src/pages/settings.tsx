@@ -8,6 +8,7 @@ import { AdapterPanel } from '../components/app/adapter-panel'
 import { useTheme, type ThemeMode } from '../design-system/theme'
 import { useHubStore } from '../state/hub-store'
 import { useAppSettings } from '../state/settings-store'
+import { useDemoMode, setDemoModeEnabled } from '../lib/demo-mode'
 import { LANGUAGES, LANGUAGE_LABELS, translateMessage, useI18n, type Language } from '../i18n'
 import type { SettingsPatch } from '@shared/contracts'
 
@@ -15,6 +16,7 @@ export function SettingsPage(): React.JSX.Element {
   const { t } = useI18n()
   const { mode, setMode } = useTheme()
   const { catalog, applyCatalog } = useHubStore()
+  const demoMode = useDemoMode()
   const { settings, loading, error, saving, issue, update } = useAppSettings()
   const language: Language = settings?.language ?? 'zh-Hans'
 
@@ -133,6 +135,19 @@ export function SettingsPage(): React.JSX.Element {
                   checked={settings?.closeToTray ?? true}
                   disabled={saving || loading || !settings}
                   onCheckedChange={(checked) => change({ closeToTray: checked })}
+                />
+              }
+            />
+          </SectionCard>
+
+          <SectionCard title={t('settings.demo')} description={t('settings.demoHint')}>
+            <ParameterRow
+              label={t('settings.demoEnable')}
+              control={
+                <Switch
+                  aria-label={t('settings.demoEnable')}
+                  checked={demoMode}
+                  onCheckedChange={(checked) => setDemoModeEnabled(checked)}
                 />
               }
             />

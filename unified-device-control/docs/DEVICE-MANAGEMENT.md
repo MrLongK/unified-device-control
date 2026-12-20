@@ -6,7 +6,7 @@
 ## 1. 数据与存储
 
 - 文件：`userData/catalog.json`（原子写入：临时文件 + rename；损坏文件自动改名为 `.corrupt-<ts>` 后回退空状态）。
-- 设备目录以 **modelId** 为稳定关联键（首页展示与设备卡片即按型号聚合；设备连接时记录 `deviceKey` 用于身份关联，离线/休眠型号仍可保留名称与分组）。
+- 设备目录以 **modelId** 为稳定关联键（首页展示与设备卡片按型号聚合；设备连接时记录 `deviceKey` 用于身份关联）。**首页/侧栏/标题栏只展示本机当前 HID 枚举到的在连设备**（见 §6）；离线/休眠型号不在首页出现，其自定义名称、分组与配置档案仍保留在本地，设备重新连接后恢复显示，不删除任何历史资料。
 - `groups[]`：`id / name(≤16) / icon / color / collapsed / createdAt / updatedAt`；`collapsed=null` 表示自动（空分组折叠、非空分组展开），`true/false` 为用户手动覆盖。
 - `devices[]`：`modelId / deviceKey / customName(≤24，可空) / groupId(可空) / order / updatedAt`。
 - `ungroupedCollapsed`：「未分组」区域的折叠覆盖（`null` 自动）；`search: { autoExpand, autoOpen }`（默认 `true / false`）。
@@ -75,8 +75,18 @@ pnpm exec electron . --data-dir="E:/Data/DSH-Work/Workspace-KM Hub/tools/d1-tmp/
 
 ## 5. 已知限制 / 未包含
 
-- 首页卡片仍以**原厂 Hub 注册表已登记型号**为目录（未登记品牌/型号只在设备库与诊断页可见，只读）；未登记键鼠进入首页需扩展注册表/展示模型，未在本轮实现。
+- 首页卡片以**本机 HID 当前在连 + 身份可解析到已登记 Hub 型号**为前提（不再以注册表全量为目录；见 §6）；未登记品牌/型号只在设备库与诊断页可见（只读）；未登记键鼠进入首页需扩展注册表/展示模型，未在本轮实现。
 - 未知设备（无候选规则）在设备库只读展示；因规则不命中，暂无可选候选；歧义设备可选择、已识别设备可确认。
-- 目录以 modelId 关联：同一型号多台物理设备视为同一展示项（当前首页/展示模型即按型号聚合）。
+- 目录以 modelId 关联自定义名称/分组；同一型号多台物理设备同时连接时，首页按 `deviceKey` 逐台输出（`key` 以 `#2` 等后缀区分），但自定义名称/分组/档案仍按 modelId 共享。
 - 拖拽排序/移动的自动化仅由 API 与 DOM 折叠/删除/搜索点击覆盖；真实鼠标拖拽未自动化（HTML5 DnD），已由 lead 手工实测分组拖拽/移动。
 - 应用/游戏前台自动切换、托盘、开机自启动、多语言等属其他任务（exec-platform / 后续波次），不在 D1 范围。
+
+## 6. 跨电脑设备隔离整改（2026-12-20）
+
+> 背景：用户把 KM Hub 装到朋友电脑上，首次启动却显示开发机（ATK RS7 等）型号。详见 `docs/REMEDIATION-2026-12-20.md`。
+
+- **根因**：首页展示派生 `electron/main/hub/showcase.ts` 原实现以 `HUB_ENTRIES` 静态注册表为卡片目录遍历，把「未连接」也输出为卡片（仅 connection 字段变化），首页/侧栏/设备页/标题栏均不过滤；`profiles` 侧另有无条件为已验证型号播种默认档案的路径。
+- **现行规则**：`deriveShowcaseEntries` 只遍历本次 HID 身份结果（`identities`），只输出当前在连且可解析到已登记 Hub 的鼠标/键盘；连接状态恒为 connected，断开即从首页/侧栏/标题栏/设备页移除。`DevicePresenceStore` 仍记录本机发现历史（lastSeenAt）但不再用于在首页“复活”设备。
+- **排序**：保持注册表型号顺序（同一设备上键盘在前），同型号多台按 deviceKey 稳定排序；首页默认当前设备仍优先键盘。
+- **历史资料**：`profiles.json` / `catalog.json` / `presence` 中已有数据不删除；配置档案仅在「当前连接」或「本地已有档案」时展示并补默认档案（全新电脑不再凭空出现 RS7 档案）。
+- **Mock/演示**：正式构建默认隐藏「功能演示」分组、演示页与诊断页演示控制；仅在开发构建或用户在「设置 → 演示模式」主动开启后可用（`localStorage kmhub.demo-mode`）。诊断/演示数据不参与首页真实设备列表。

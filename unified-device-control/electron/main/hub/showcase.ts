@@ -34,7 +34,6 @@ export interface ShowcaseDeriveInput {
   rules: readonly ModelRule[]
   identities: readonly IdentityResult[]
   discovery: Readonly<Record<string, HidDeviceSummary>>
-  presence: Readonly<Record<string, DevicePresenceRecord>>
   now: string
 }
 
@@ -57,61 +56,64 @@ export function isWirelessConnection(connection: string): boolean {
 }
 
 /**
- * 统一设备展示派生（纯函数）：
- * - 数据源仅为首页目标：鼠标、键盘型号（由身份规则 kind 决定；耳机/其他不进入）；
- * - 卡片目录来自已登记 Hub 注册表型号 + 官方资源清单；
- * - 连接状态只由 KM Hub HID 身份结果与自身发现历史决定，不读取原厂页面。
- *   - connected：当前 HID 枚举解析到该型号；
- *   - sleeping：当前缺席，但本机此前发现过，且型号为无线连接；
- *   - disconnected：当前缺席且从未发现，或型号为有线连接。
+ * 统一设备展示派生（纯函数）——首页“当前设备”只表达本机此刻真实连接的硬件：
+ * - 数据源只取本次 HID 枚举得到的身份结果（identities）；不在本机枚举结果里的型号一律不进入首页；
+ * - 静态资料（品牌/型号/图片/Logo）仍来自已登记 Hub 注册表与官方资源清单，仅作为身份解析后的资料补充；
+ * - 连接状态恒为 connected：断开即从列表消失，历史发现记录写入 seen 供发现历史使用，不用于伪装已连接/休眠；
+ * - 未识别、歧义或不属于鼠标/键盘的设备不进入首页（在“设备库/诊断”中只读呈现）。
+ * - 同一型号连接多台时按 deviceKey 稳定排序逐台输出（由 list() 派生唯一 key）。
  */
 export function deriveShowcaseEntries(input: ShowcaseDeriveInput): ShowcaseDerived {
-  const kindByModel = new Map<string, DeviceShowcaseKind>()
-  for (const rule of input.rules) {
-    if (isShowcaseKind(rule.kind)) kindByModel.set(rule.modelId, rule.kind)
-  }
-
-  const identityByModel = new Map<string, IdentityResult>()
-  for (const identity of input.identities) {
-    const modelId = resolvedShowcaseModelId(identity)
-    if (modelId && !identityByModel.has(modelId)) identityByModel.set(modelId, identity)
+  const hubModelByModelId = new Map<string, { hub: OfficialHubEntry; model: OfficialHubEntry['models'][number] }>()
+  /** 注册表型号顺序（如键盘在前），让默认当前设备与既有首页顺序一致；同型号多台再按 deviceKey 稳定排序。 */
+  const registryOrder = new Map<string, number>()
+  let order = 0
+  for (const hub of input.hubs) {
+    for (const model of hub.models) {
+      if (!hubModelByModelId.has(model.modelId)) {
+        hubModelByModelId.set(model.modelId, { hub, model })
+        registryOrder.set(model.modelId, order)
+        order += 1
+      }
+    }
   }
 
   const entries: ShowcaseDerivedEntry[] = []
   const seen: DevicePresenceRecord[] = []
 
-  for (const hub of input.hubs) {
-    for (const model of hub.models) {
-      const kind = kindByModel.get(model.modelId)
-      if (!kind) continue
-      const identity = identityByModel.get(model.modelId)
-      const previous = input.presence[model.modelId]
-      let connection: DeviceConnectionState
-      let lastSeenAt: string | null = previous?.lastSeenAt ?? null
-      if (identity) {
-        connection = 'connected'
-        lastSeenAt = input.now
-        seen.push({ modelId: model.modelId, deviceKey: identity.deviceKey, kind, lastSeenAt: input.now })
-      } else if (previous && isWirelessConnection(model.connection)) {
-        connection = 'sleeping'
-      } else {
-        connection = 'disconnected'
-        if (previous && !isWirelessConnection(model.connection)) lastSeenAt = previous.lastSeenAt
+  const sortedIdentities = [...input.identities].sort((a, b) => {
+    const modelA = resolvedShowcaseModelId(a)
+    const modelB = resolvedShowcaseModelId(b)
+    const rankA = modelA !== null ? registryOrder.get(modelA) : undefined
+    const rankB = modelB !== null ? registryOrder.get(modelB) : undefined
+    if (rankA !== undefined || rankB !== undefined) {
+      if ((rankA ?? Number.MAX_SAFE_INTEGER) !== (rankB ?? Number.MAX_SAFE_INTEGER)) {
+        return (rankA ?? Number.MAX_SAFE_INTEGER) - (rankB ?? Number.MAX_SAFE_INTEGER)
       }
-      const candidate = identity?.candidates.find((item) => item.modelId === model.modelId) ?? null
-      const discovered = identity ? input.discovery[identity.deviceKey] : undefined
-      entries.push({
-        hub,
-        model,
-        kind,
-        modelId: model.modelId,
-        connection,
-        deviceKey: identity?.deviceKey ?? null,
-        lastSeenAt,
-        candidateDisplayName: candidate?.displayName ?? null,
-        productName: discovered?.product?.trim() || null,
-      })
     }
+    return a.deviceKey.localeCompare(b.deviceKey)
+  })
+  for (const identity of sortedIdentities) {
+    const modelId = resolvedShowcaseModelId(identity)
+    if (!modelId) continue
+    const target = hubModelByModelId.get(modelId)
+    if (!target) continue
+    const candidate = identity.candidates.find((item) => item.modelId === modelId) ?? null
+    const kind = candidate?.kind ?? null
+    if (!kind || !isShowcaseKind(kind)) continue
+    const discovered = input.discovery[identity.deviceKey]
+    entries.push({
+      hub: target.hub,
+      model: target.model,
+      kind,
+      modelId,
+      connection: 'connected',
+      deviceKey: identity.deviceKey,
+      lastSeenAt: input.now,
+      candidateDisplayName: candidate?.displayName ?? null,
+      productName: discovered?.product?.trim() || null,
+    })
+    seen.push({ modelId, deviceKey: identity.deviceKey, kind, lastSeenAt: input.now })
   }
 
   return { entries, seen }
@@ -141,17 +143,16 @@ export class HubShowcaseService {
     const snapshot = this.dependencies.hid.getSnapshot()
     const discovery: Record<string, HidDeviceSummary> = {}
     for (const device of snapshot?.devices ?? []) discovery[device.deviceKey] = device
-    const presence = this.dependencies.presence.snapshot()
     const derived = deriveShowcaseEntries({
       hubs: this.dependencies.hubs,
       rules: this.dependencies.rules,
       identities,
       discovery,
-      presence,
       now,
     })
     if (derived.seen.length > 0) this.dependencies.presence.record(derived.seen)
 
+    const keyCounts = new Map<string, number>()
     return Promise.all(
       derived.entries.map(async (entry): Promise<DeviceShowcaseItem> => {
         const [brandLogo, productImage] = await Promise.all([
@@ -163,8 +164,11 @@ export class HubShowcaseService {
           entry.candidateDisplayName ??
           entry.productName ??
           entry.model.displayName
+        const baseKey = `${entry.hub.id}:${entry.modelId}`
+        const occurrence = (keyCounts.get(baseKey) ?? 0) + 1
+        keyCounts.set(baseKey, occurrence)
         return {
-          key: `${entry.hub.id}:${entry.modelId}`,
+          key: occurrence === 1 ? baseKey : `${baseKey}#${occurrence}`,
           hubId: entry.hub.id,
           hubName: entry.hub.name,
           hubEmbedState: entry.hub.embed.state,

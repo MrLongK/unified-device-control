@@ -38,13 +38,13 @@ electron/preload/     最小 typed API（window.deviceAPI）；事件解析 help
 electron/shared/      Zod 契约与 IPC 信道；event-parse（事件安全解析）
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              设备 + 设备详情（RS7 含改键/磁轴）+ 设备库 + 原厂 Hub + 功能演示页 + 配置中心 + 设置 + 诊断 + 键盘布局
+  pages/              设备 + 设备详情（概览与功能入口）+ 独立功能页（键盘改键/磁轴设置/回报率/灯光/设备信息）+ 设备库 + 原厂 Hub + 功能演示页（仅演示模式）+ 配置中心 + 设置 + 诊断
   i18n/               四语言字典（zh-Hans 键源）、I18nProvider/useI18n、消息映射（translateMessage）
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
-  lib/                Hub 兼容性视图模型、设备连接状态展示映射
+  lib/                Hub 兼容性视图模型、设备连接状态展示映射、demo-mode（演示模式开关）、use-showcase-item/use-keyboard-support（设备上下文与能力门控）
   state/              DeviceStore（演示数据）+ HubStore（Hub 状态、键鼠展示、设备目录/自定义名/分组、设备切换）+ settings-store（应用设置读取/订阅/保存）
-  components/app/     页面壳、卡片、参数行、automation-panel（配置中心自动切换区）、resource-panel（资源与更新）、adapter-panel（适配器）、keyboard-section/keymap-panel/keymap-key-dialog/magnetic-panel（改键与磁轴界面）
+  components/app/     页面壳、卡片、参数行、feature-page（独立功能页外壳与设备上下文）、keymap-panel/keymap-key-dialog/magnetic-panel/keyboard-rate-panel/keyboard-lighting-panel（独立功能页面板）、automation-panel（配置中心自动切换区）、resource-panel（资源与更新）、adapter-panel（适配器）
   data/               演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
 docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / KEYBOARD-CONTROL / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图

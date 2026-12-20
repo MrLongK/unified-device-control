@@ -11,6 +11,7 @@ import { useDeviceStore } from '../state/device-store'
 import type { HidDiagnosticsSnapshot, HidDiscoverySnapshot, MockScenario } from '@shared/contracts'
 import { useI18n, type MessageKey } from '../i18n'
 import { mockDeviceModel } from '../lib/mock-labels'
+import { useDemoMode } from '../lib/demo-mode'
 
 const SCENARIOS: { id: MockScenario; labelKey: MessageKey; hintKey: MessageKey }[] = [
   { id: 'ok', labelKey: 'diag.scenario.ok', hintKey: 'diag.scenario.okHint' },
@@ -21,6 +22,7 @@ const SCENARIOS: { id: MockScenario; labelKey: MessageKey; hintKey: MessageKey }
 export function DiagnosticsPage(): React.JSX.Element {
   const { t, formatDate } = useI18n()
   const { devices, scenario, setScenario, setDeviceConnected } = useDeviceStore()
+  const demoMode = useDemoMode()
   const [diagnostics, setDiagnostics] = useState<HidDiagnosticsSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
   const [discovery, setDiscovery] = useState<HidDiscoverySnapshot | null>(null)
@@ -170,6 +172,7 @@ export function DiagnosticsPage(): React.JSX.Element {
             )}
           </SectionCard>
 
+          {demoMode && (
           <SectionCard title={t('diag.demoControl')} action={<Badge tone="neutral">{t('diag.demoBadge')}</Badge>}>
             <p className="mb-2 text-caption text-ink-3">{t('diag.demoNote')}</p>
             <Tabs value={scenario} onValueChange={(value) => void setScenario(value as MockScenario)}>
@@ -186,6 +189,7 @@ export function DiagnosticsPage(): React.JSX.Element {
               />
             ))}
           </SectionCard>
+          )}
         </div>
       </div>
     </PageShell>

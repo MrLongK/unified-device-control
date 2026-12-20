@@ -224,6 +224,7 @@ export const zhHans = {
   'detail.featuresTitle': '设备功能',
   'detail.overviewTitle': '设备概况',
   'detail.moreParams': '更多设备参数',
+  'detail.verifiedOnlyNote': '仅显示当前设备已验证可用的功能。',
   'detail.identitySection': '设备识别',
   'detail.connectionSection': '连接信息',
   'detail.feature.keymap': '查看键盘布局、选择按键并编辑映射',

@@ -206,6 +206,7 @@ export const ja = {
   'detail.featuresTitle': 'デバイス機能',
   'detail.overviewTitle': 'デバイス概要',
   'detail.moreParams': 'デバイスの詳細パラメータ',
+  'detail.verifiedOnlyNote': 'このデバイスで検証済みの利用可能な機能のみ表示しています。',
   'detail.identitySection': 'デバイス識別',
   'detail.connectionSection': '接続情報',
   'detail.feature.keymap': 'キーボード配列を確認し、キーを選択して割り当てを編集',

@@ -126,7 +126,7 @@ export const ATK_HUB_ENTRY: OfficialHubEntry = {
     {
       modelId: 'atk.mouse-liekong-z1',
       displayName: 'ATK 烈空 Z1（经 8K 无线接收器）',
-      connection: '2.4G 无线（经 8K 接收器 0x101B）',
+      connection: '2.4G 无线（经 8K 接收器）',
       level: 'unconfirmed',
       filters: [],
       evidence: [

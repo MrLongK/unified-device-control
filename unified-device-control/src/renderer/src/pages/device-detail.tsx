@@ -85,6 +85,16 @@ export function DeviceDetailPage({
   const isRs7 = item?.modelId === RS7_MODEL_ID
   const connectionText = hubModel?.connection ?? '—'
   const groupText = item ? groupNameFor(catalog, item.modelId, t('devices.ungrouped')) : ''
+  // 功能入口数量：仅用于判断右卡内容较少时是否显示底部说明（不参与门控）
+  const featureCount =
+    (checked && flags.keymapRead ? 1 : 0) +
+    (checked && flags.magneticRead ? 1 : 0) +
+    (isRs7 ? 2 : 0) +
+    2 +
+    (item?.kind === 'mouse' && demoMode ? 1 : 0)
+  const showUnsupportedNote =
+    item?.kind === 'keyboard' && checked && !flags.keymapRead && !flags.magneticRead && !isRs7
+  const showVerifiedOnlyNote = !showUnsupportedNote && featureCount <= 3
 
   const openHubForItem = (): void => {
     if (!item?.hubId) return
@@ -108,9 +118,9 @@ export function DeviceDetailPage({
       )}
 
       {loading && !item ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.18fr)_minmax(340px,0.82fr)]">
-          <div className="h-[540px] animate-pulse rounded-card border border-line bg-surface-2/60 motion-reduce:animate-none" />
-          <div className="h-[520px] animate-pulse rounded-card border border-line bg-surface-2/60 motion-reduce:animate-none" />
+        <div className="grid gap-5 lg:grid-cols-2 xl:gap-6">
+          <div className="h-[560px] animate-pulse rounded-card border border-line bg-surface-2/60 motion-reduce:animate-none" />
+          <div className="h-[560px] animate-pulse rounded-card border border-line bg-surface-2/60 motion-reduce:animate-none" />
         </div>
       ) : !item ? (
         <SectionCard title={t('detail.notFoundTitle')}>
@@ -120,7 +130,8 @@ export function DeviceDetailPage({
           </Button>
         </SectionCard>
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.18fr)_minmax(340px,0.82fr)] xl:gap-6">
+        <div className="grid items-stretch gap-5 lg:grid-cols-2 xl:gap-6" data-testid="detail-columns">
+          {/* 左右两卡等宽、等高：同一网格行拉伸，右卡功能列表在卡内垂直居中（功能少时不偏上） */}
           {/* 左：设备展示 + 设备概况（同一卡片） */}
           <SectionCard
             title={displayName}
@@ -176,8 +187,9 @@ export function DeviceDetailPage({
             </div>
           </SectionCard>
 
-          {/* 右：只列当前设备实际支持的功能入口 */}
-          <SectionCard title={t('detail.featuresTitle')}>
+          {/* 右：只列当前设备实际支持的功能入口；与左卡等高，列表在可用空间内垂直居中 */}
+          <SectionCard title={t('detail.featuresTitle')} className="flex flex-col" bodyClassName="flex flex-1 flex-col">
+            <div className="my-auto" data-testid="detail-features-body">
             <div className="grid gap-2">
               {checked && flags.keymapRead && (
                 <FeatureEntry
@@ -232,9 +244,18 @@ export function DeviceDetailPage({
                 />
               )}
             </div>
-            {item.kind === 'keyboard' && checked && !flags.keymapRead && !flags.magneticRead && !isRs7 && (
+            {showUnsupportedNote && (
               <p className="mt-3 rounded-[10px] bg-surface-2/70 px-3 py-2.5 text-caption text-ink-3">
                 {t('keyboard.unsupportedFeature')}
+              </p>
+            )}
+            </div>
+            {showVerifiedOnlyNote && (
+              <p
+                data-testid="detail-verified-only-note"
+                className="mt-4 border-t border-line/60 pt-3 text-[11px] leading-4 text-ink-3"
+              >
+                {t('detail.verifiedOnlyNote')}
               </p>
             )}
           </SectionCard>

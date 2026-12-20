@@ -206,6 +206,7 @@ export const en = {
   'detail.featuresTitle': 'Device features',
   'detail.overviewTitle': 'Overview',
   'detail.moreParams': 'More device parameters',
+  'detail.verifiedOnlyNote': 'Only verified features available on this device are shown.',
   'detail.identitySection': 'Device identity',
   'detail.connectionSection': 'Connection info',
   'detail.feature.keymap': 'View keyboard layout, select keys and edit mapping',

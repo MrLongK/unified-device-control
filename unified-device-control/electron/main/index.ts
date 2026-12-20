@@ -769,22 +769,44 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
 
     // 信息架构：详情页只保留「设备展示+设备概况」与「设备功能」两张卡（不再有右下独立设备信息卡）
     const readDetailLayout = () =>
-      exec<{ h3: string[]; overviewText: string; moreParams: boolean }>(`(() => {
+      exec<{
+        h3: string[]
+        overviewText: string
+        moreParams: boolean
+        columns: { left: { w: number; h: number } | null; right: { w: number; h: number } | null }
+      }>(`(() => {
         const overview = document.querySelector('[data-testid="detail-overview"]')
         const more = document.querySelector('[data-testid="detail-more-params"]')
+        const h3s = Array.from(document.querySelectorAll('h3'))
+        const cardOf = (h3) => (h3 ? h3.parentElement?.parentElement?.parentElement ?? null : null)
+        const leftCard = cardOf(h3s[0])
+        const rightCard = cardOf(h3s.find((el) => (el.textContent || '').trim() === '设备功能'))
+        const rect = (el) => {
+          if (!el) return null
+          const r = el.getBoundingClientRect()
+          return { w: Math.round(r.width), h: Math.round(r.height) }
+        }
         return {
-          h3: Array.from(document.querySelectorAll('h3')).map((el) => (el.textContent || '').trim()),
+          h3: h3s.map((el) => (el.textContent || '').trim()),
           overviewText: overview ? (overview.textContent || '').replace(/\\s+/g, ' ').trim() : '',
           moreParams: !!more,
+          columns: { left: rect(leftCard), right: rect(rightCard) },
         }
       })()`)
     const layout = await readDetailLayout()
+    // 左卡（设备展示+概况）与右卡（设备功能）必须等宽等高（容差 1px），避免功能少的设备右侧出现“短一截”
+    const equalSizeOk =
+      layout.columns.left !== null &&
+      layout.columns.right !== null &&
+      Math.abs(layout.columns.left.w - layout.columns.right.w) <= 1 &&
+      Math.abs(layout.columns.left.h - layout.columns.right.h) <= 1
     const layoutOk =
       layout.h3.length === 2 &&
       layout.h3.includes('设备功能') &&
       !layout.h3.includes('设备信息') &&
       layout.moreParams &&
-      ['设备概况', '品牌', '设备类型', '连接方式', '分组'].every((label) => layout.overviewText.includes(label))
+      ['设备概况', '品牌', '设备类型', '连接方式', '分组'].every((label) => layout.overviewText.includes(label)) &&
+      equalSizeOk
 
     // 「更多设备参数」→ 设备信息二级页（完整设备识别 + 连接信息）
     const moreParamsClicked = await exec<boolean>(
@@ -911,14 +933,87 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
       lightState.lightingText.includes('亮度（原始值）') &&
       lightState.lightingText.includes('只读')
 
-    const ok = connected && opened && entriesOk && layoutOk && infoOk && backFromInfo && rateOk && lightingOk
+    // 4) 鼠标设备（功能入口少：配置中心/设备信息）：左右卡片仍等宽等高，入口居中 + 底部说明
+    const mouseKey = 'atk-hub:atk.mouse-liekong-z1'
+    const mouseConnected = items.some((item) => item.modelId === 'atk.mouse-liekong-z1' && item.connection === 'connected')
+    let mouseLayout: {
+      h3: string[]
+      entries: string[]
+      footer: string
+      columns: { left: { w: number; h: number } | null; right: { w: number; h: number } | null }
+    } | null = null
+    let mouseLayoutOk = true
+    if (mouseConnected) {
+      await window.loadFile(join(__dirname, '../renderer/index.html'), {
+        query: { route: 'device', device: mouseKey, theme: 'dark' },
+      })
+      await pause(700)
+      const readMouseLayout = () =>
+        exec<{
+          h3: string[]
+          entries: string[]
+          footer: string
+          columns: { left: { w: number; h: number } | null; right: { w: number; h: number } | null }
+        }>(`(() => {
+          const h3s = Array.from(document.querySelectorAll('h3'))
+          const cardOf = (h3) => (h3 ? h3.parentElement?.parentElement?.parentElement ?? null : null)
+          const rect = (el) => {
+            if (!el) return null
+            const r = el.getBoundingClientRect()
+            return { w: Math.round(r.width), h: Math.round(r.height) }
+          }
+          const entries = Array.from(document.querySelectorAll('[data-testid="detail-feature-entry"]'))
+          const footer = document.querySelector('[data-testid="detail-verified-only-note"]')
+          return {
+            h3: h3s.map((el) => (el.textContent || '').trim()),
+            entries: entries.map((el) => (el.textContent || '').trim()),
+            footer: footer ? (footer.textContent || '').trim() : '',
+            columns: {
+              left: rect(cardOf(h3s[0])),
+              right: rect(cardOf(h3s.find((el) => (el.textContent || '').trim() === '设备功能'))),
+            },
+          }
+        })()`)
+      let m = await readMouseLayout()
+      await waitFor(async () => {
+        m = await readMouseLayout()
+        return m.h3.includes('ATK Mouse 8K Dongle') && m.h3.includes('设备功能') && m.entries.length >= 2 && m.footer.length > 0
+      })
+      mouseLayout = m
+      mouseLayoutOk =
+        m.h3.length === 2 &&
+        m.h3.includes('设备功能') &&
+        m.columns.left !== null &&
+        m.columns.right !== null &&
+        Math.abs(m.columns.left.w - m.columns.right.w) <= 1 &&
+        Math.abs(m.columns.left.h - m.columns.right.h) <= 1 &&
+        m.entries.some((entry) => entry.includes('配置中心')) &&
+        m.entries.some((entry) => entry.includes('设备信息')) &&
+        m.footer.includes('仅显示当前设备已验证可用的功能') &&
+        !m.h3.includes('设备信息')
+    }
+
+    const ok =
+      connected && opened && entriesOk && layoutOk && infoOk && backFromInfo && rateOk && lightingOk && mouseLayoutOk
     process.stdout.write(
       `KEYBOARD_UI_SMOKE=${JSON.stringify({
         ok,
-        flags: { connected, opened, entriesOk, layoutOk, infoOk, backFromInfo, rateOk, lightingOk },
+        flags: {
+          connected,
+          opened,
+          entriesOk,
+          layoutOk,
+          equalSizeOk,
+          infoOk,
+          backFromInfo,
+          rateOk,
+          lightingOk,
+          mouseLayoutOk,
+        },
         detailEntries: overviewEntries,
-        layout: { h3: layout.h3, overviewText: layout.overviewText, moreParams: layout.moreParams },
+        layout: { h3: layout.h3, overviewText: layout.overviewText, moreParams: layout.moreParams, columns: layout.columns },
         infoPage: { title: infoState.title, sections: infoState.sections, text: infoState.text },
+        mouseLayout,
         rateState,
         lightState,
       }, null, 2)}\n`,
@@ -1597,9 +1692,9 @@ async function runCaptureMode(): Promise<void> {
     const key = `${size.width}x${size.height}`
     return !onlySizes || onlySizes.includes(key)
   })
-  // 设备功能页需明确当前设备（首项默认可能为鼠标）；截图时按 RS7 展示键盘功能页
+  // 设备功能页需明确当前设备（首项默认可能为鼠标）；截图时按 RS7 展示键盘功能页；可用 --device=<showcaseKey> 覆盖
   const deviceBoundPages = new Set(['device', 'deviceInfo', 'keymap', 'magnetic', 'rate', 'lighting'])
-  const rs7ShowcaseKey = 'atk-hub:atk.aero-rs7-rgb'
+  const rs7ShowcaseKey = readArg('device') ?? 'atk-hub:atk.aero-rs7-rgb'
   const pages = [
     'dashboard',
     'device',

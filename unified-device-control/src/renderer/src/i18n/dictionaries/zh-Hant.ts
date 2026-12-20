@@ -206,6 +206,7 @@ export const zhHant = {
   'detail.featuresTitle': '裝置功能',
   'detail.overviewTitle': '裝置概況',
   'detail.moreParams': '更多裝置參數',
+  'detail.verifiedOnlyNote': '僅顯示目前裝置已驗證可用的功能。',
   'detail.identitySection': '裝置識別',
   'detail.connectionSection': '連線資訊',
   'detail.feature.keymap': '檢視鍵盤配置、選擇按鍵並編輯對應',

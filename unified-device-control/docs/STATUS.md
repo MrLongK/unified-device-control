@@ -1,6 +1,6 @@
 # 状态（STATUS）
 
-> **最新：2026-12-20 晚「设备详情页重构」（HEAD `61ea212`；新安装包 `4be0f669…`）见下方第一张表；其后「问题整合整改」「最终集成」「后续阶段」为历史记录。**
+> **最新：2026-12-20 晚「设备详情页重构 v2 · 左右卡片等宽等高」（HEAD `ddac0e9`；新安装包 `af5627ed…`）见下方第一张表；其后「问题整合整改」「最终集成」「后续阶段」为历史记录。**
 
 ## 问题整合整改（2026-12-20 晚，HEAD `d6df615`）
 
@@ -9,8 +9,8 @@
 | 跨电脑设备隔离（P0） | 根因：首页 `showcase` 以静态型号注册表为“设备目录”遍历（无设备也输出 ATK 卡片）+ `ProfileService` 无条件播种 RS7 默认档案 + 演示 Mock 默认可见。修复：首页/侧栏/标题栏/详情只输出本机 HID 当前在连且可解析的鼠标/键盘（断开即移除）；配置档案仅对“当前连接或已有档案”型号展示/建默认档案；演示页/演示控制仅开发构建或用户「设置→演示模式」开启；移除 RS7 deviceKey 硬编码兜底。**第二台电脑/无 ATK 真机验收未完成**（空列表由 showcase/profile 单测覆盖） |
 | 独立功能页与设计统一（P1–P3） | 设备详情只留概览+功能入口+原厂 Hub 入口+信息摘要；拆出独立路由 `deviceInfo`/`keymap`/`magnetic`/`rate`/`lighting`（统一 `PageShell`+`FeaturePage` 设备上下文+`SectionCard` 设计语言）；改键/磁轴由后端 `getKeyboardFeatureSupport` 门控、未连接/不支持显示空态；四语言同步新增 26+ 键；演示页默认隐藏；原厂 Hub 不嵌入主界面；旧 `keyboard-section.tsx` 堆叠组件删除；截图 16 张（1440×900 双主题） |
 | 回归验证 | typecheck/lint/**test 416/416（46 文件）**/build；开发与打包版 `--ui-routes-smoke`（14 路由+演示开关，`consoleErrors=[]`）与 `--keyboard-ui-smoke`（6 功能入口、回报率 2000Hz、灯光只读原值）通过；真机写入 `--profile-smoke`（2000→1000→2000，verified）、`--keymap-e4`/`--magnetic-e4`（8/8、finalDiff=[]）全部恢复；详见 `docs/REMEDIATION-2026-12-20.md` §5 |
-| 设备详情页重构（2026-12-20 晚） | 左栏合并为「设备展示 + 设备概况」单卡（名称/Logo/图片/连接状态/原厂 Hub + 品牌/设备类型/连接方式/分组紧凑两列 + 「更多设备参数」入口），删除右下独立「设备信息」卡；右栏单张「设备功能」卡只列当前支持入口；完整参数改为 `deviceInfo` 二级页（设备识别 / 连接信息两卡）；960×640 / 1280×800 / 1440×900 双主题截图对照；`--keyboard-ui-smoke` 新增布局/二级页断言通过（开发版与打包版均 `ok=true`、flags 全 true）；打包版 `--ui-routes-smoke` 14 路由、`consoleErrors=[]`；详见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md`、`docs/BUILD-RELEASE.md` §6.12 |
-| 新安装包（当前交付） | `release/KM-Hub-Setup-0.1.0.exe`（HEAD `61ea212`，干净树）**129,900,201 B** sha256 `4be0f6694270aa1ccf0bf655446659f6b656179c877558acd2aa38915d4ba904`；app.asar `faf69141…`（64,997,797 B）；portable `28879c76…`（115,348,786 B，运行未验证）；旧包 `2825cf9f…`/`68ed3157…` 已取代；**全新安装/升级/卸载/自启动清理未重跑**（用户生产安装运行中）；详见 `docs/BUILD-RELEASE.md` §6.12 |
+| 设备详情页重构 v2（2026-12-20 晚，HEAD `ddac0e9`） | 左栏合并为「设备展示 + 设备概况」单卡（名称/Logo/图片/连接状态/原厂 Hub + 品牌/设备类型/连接方式/分组紧凑两列 + 「更多设备参数」入口），删除右下独立「设备信息」卡；右栏单张「设备功能」卡只列当前支持入口；**左右两卡等宽等高**（`lg:grid-cols-2` + 同行拉伸；实测 RS7 646×553 = 646×553、鼠标 651×553 = 651×553），入口少时列表居中 + 底部「仅显示当前设备已验证可用的功能。」说明；完整参数改为 `deviceInfo` 二级页（设备识别 / 连接信息两卡）；鼠标连接方式去掉 `0x101B` 后缀；960/1280/1440 双主题截图（RS7 `after/` 12 张 + 鼠标 `after-mouse/` 12 张）；`--keyboard-ui-smoke` 新增布局/二级页/等宽等高/鼠标断言（开发版与打包版 `ok=true`、flags 全 true，含 equalSizeOk/mouseLayoutOk）；打包版 `--ui-routes-smoke` 14 路由、`consoleErrors=[]`；详见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md`、`docs/BUILD-RELEASE.md` §6.13 |
+| 新安装包（当前交付） | `release/KM-Hub-Setup-0.1.0.exe`（HEAD `ddac0e9`，干净树）**129,900,585 B** sha256 `af5627edb6218b47afd06697d424c5236019db82b86980eac8a2a586541afe55`；app.asar `db800be5…`（65,002,255 B，含 `detail-columns`/`detail-verified-only-note`）；portable `854057fe…`（115,349,303 B，运行未验证）；旧包 `4be0f669…`/`2825cf9f…`/`68ed3157…` 已取代；**全新安装/升级/卸载/自启动清理未重跑**（用户生产安装运行中）；详见 `docs/BUILD-RELEASE.md` §6.13 |
 | 未完成/风险 | 第二台电脑/无 ATK 真机、新包覆盖安装/卸载、portable 运行时、UI 写入按钮点击、回报率/灯光仍按型号（非后端能力字段）门控、真实鼠标功能页未实现、同型号多台共享档案、Mock 评审钩子残留（默认不可见）；详见 `docs/REMEDIATION-2026-12-20.md` §6 |
 
 ## 最终集成（2026-12-20）

@@ -1,6 +1,6 @@
 # Windows 打包与发布记录（BUILD-RELEASE）
 
-> 日期：2026-12-20（Asia/Shanghai）· 执行者：researcher（task-8 打包 spike；后续最终重打/修复/验收为后续任务）· 状态：**当前交付包为设备详情页重构包（HEAD `61ea212`，sha256 `4be0f669…`，设备详情 UI/信息架构重构）— 见 §6.12；§6.11（`d6df615`，跨电脑设备隔离 + 独立功能页）、§6.10（`291d55a`，键盘改键/磁轴）、§6.9（`8605d38`）、§6.8（`f4a438e`）、§7 为历史记录。**
+> 日期：2026-12-20（Asia/Shanghai）· 执行者：researcher（task-8 打包 spike；后续最终重打/修复/验收为后续任务）· 状态：**当前交付包为设备详情页等尺寸返工包（HEAD `ddac0e9`，sha256 `af5627ed…`，左右卡片等宽等高 + 鼠标场景对齐）— 见 §6.13；§6.12（`61ea212`，详情页 v1）、§6.11（`d6df615`，跨电脑设备隔离 + 独立功能页）、§6.10（`291d55a`，键盘改键/磁轴）、§6.9（`8605d38`）、§6.8（`f4a438e`）、§7 为历史记录。**
 > 关联：[PLAN-REMAINING.md](PLAN-REMAINING.md) §4。产物位于 `release/`（已 gitignore，不入库）；构建日志在 `_toolchain/packaging-logs/`（本地忽略）。
 
 ## 1. 结论摘要
@@ -399,9 +399,34 @@
 
 **本轮未执行项**：全新安装/升级/卸载/自启动清理（用户生产安装 `E:\Apps\KM HUB` 运行中，未覆盖）；第二台电脑/无 ATK 设备真机验收；portable 运行时；UI 写入按钮点击；四语言新页面逐页截图（详见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md §5` 与 `docs/REMEDIATION-2026-12-20.md §6`）。
 
-## 7. 构建来源历史（中间态说明；已由 §6.12 当前包取代）
+### 6.13 设备详情页等尺寸返工包（2026-12-20 20:38–20:44）
 
-> 以下为 00:16–00:36 第一批 spike 的记录，仅作历史/证据链保留。**当前交付包为 §6.12 的 `4be0f669…`（HEAD `61ea212`）；§6.11 的 `2825cf9f…`（`d6df615`）、§6.10 的 `68ed3157…`（`291d55a`）及旧 `ef154f2c…` / `afc2e834…` / `e24b64cc…` / `72344fb5…` 不再交付。**
+> 对应提交 `ddac0e9`（fix(device-detail)：左右卡片等宽等高）；设计/验收见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md`（v2）；**本节取代 §6.12 成为当前交付包**。
+
+| 项 | 值 |
+| --- | --- |
+| HEAD / 工作树 | `ddac0e9`；构建时工作树干净（`git status --porcelain` 为空） |
+| 构建命令 | `pnpm run dist:nsis`（tsc + electron-vite build + electron-builder --win nsis --x64）→ exit 0（20:39）；随后 `electron-builder --win portable --x64` → exit 0（20:44） |
+| 构建警告 | 同 §6.11/§6.12：electron-builder 依赖收集回退手动遍历 `node_modules`；不影响产物，打包版 smoke 实测 node-hid 正常加载并读到真实设备 |
+| NSIS 安装包 | `release/KM-Hub-Setup-0.1.0.exe` **129,900,585 B** sha256 `af5627edb6218b47afd06697d424c5236019db82b86980eac8a2a586541afe55`（mtime 20:39:11；未签名 NotSigned） |
+| blockmap | 135,960 B sha256 `17118d94186bf75fb6882fd35b532418191c5fbe24dd21f8eb4cbd2c20759676` |
+| app.asar | 65,002,255 B sha256 `db800be5029394619554c8bdacf9205fcea7e7043b333744d898d749b7c92928`；grep 核验含 `detail-columns`(1)/`detail-verified-only-note`(2)/“仅显示当前设备已验证可用的功能”文案(2) |
+| win-unpacked exe | 250,847,232 B sha256 `4f711b62533f3c5d264c5da7c0c3a6b8888284eb7ebf67d695ec018f57e2aa9d` |
+| portable（可选） | `release/KM-Hub-0.1.0-portable.exe` **115,349,303 B** sha256 `854057fe39e373b9cbcc0ed1b8bec801173d080ee0c0c8d8e964bdf5c2b961e4`（mtime 20:44:37；同源 out/ 重建；**运行时未验证**） |
+| 旧包取代链 | `2825cf9f…`（§6.11，d6df615）→ `4be0f669…`（§6.12，61ea212 详情页 v1）→ **`af5627ed…`（本节，ddac0e9 详情页 v2 等尺寸）**；§6.12 不再交付 |
+
+**打包版验证（`release/win-unpacked/KM Hub.exe`，临时 `--data-dir`；日志 `_toolchain/device-detail-redesign-2026-12-20/logs/pkg3-*`）**
+
+| 项 | 结果 |
+| --- | --- |
+| `--ui-routes-smoke` | exit 0：`ok=true`；14 路由全部通过；演示模式默认关闭时 mouse/keyboard 回首页，开启 `kmhub.demo-mode=1` 后演示页可渲染；`consoleErrors=[]` |
+| `--keyboard-ui-smoke`（含等宽等高与鼠标断言） | exit 0：`ok=true`，flags 全 true（connected/opened/entriesOk/layoutOk/equalSizeOk/infoOk/backFromInfo/rateOk/lightingOk/mouseLayoutOk）；RS7 左右卡 **646×553 = 646×553**；鼠标左右卡 **651×553 = 651×553**、2 入口 + 底部说明命中；二级页 `sections=["设备识别","连接信息"]`；回报率 `2000 Hz`、灯光只读原值成功 |
+
+**本轮未执行项**：全新安装/升级/卸载/自启动清理（用户生产安装 `E:\Apps\KM HUB` 运行中，未覆盖）；第二台电脑/无 ATK 设备真机验收；portable 运行时；UI 写入按钮点击；四语言新页面逐页截图（详见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md §5` 与 `docs/REMEDIATION-2026-12-20.md §6`）。
+
+## 7. 构建来源历史（中间态说明；已由 §6.13 当前包取代）
+
+> 以下为 00:16–00:36 第一批 spike 的记录，仅作历史/证据链保留。**当前交付包为 §6.13 的 `af5627ed…`（HEAD `ddac0e9`）；§6.12 的 `4be0f669…`（`61ea212`）、§6.11 的 `2825cf9f…`（`d6df615`）、§6.10 的 `68ed3157…`（`291d55a`）及旧 `ef154f2c…` / `afc2e834…` / `e24b64cc…` / `72344fb5…` 不再交付。**
 
 | 时间 | 事件 |
 | --- | --- |
@@ -421,7 +446,7 @@
 
 ## 8. 未验证项与已知限制
 
-> 注：本节主体为第一批 spike 记录；当前包（`61ea212`）的限制与未验证项以 **§6.12 末尾**、`docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md §5` 及 `docs/REMEDIATION-2026-12-20.md §6` 为准（§6.11/§6.10 为历史版本）。
+> 注：本节主体为第一批 spike 记录；当前包（`ddac0e9`）的限制与未验证项以 **§6.13 末尾**、`docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md §5` 及 `docs/REMEDIATION-2026-12-20.md §6` 为准（§6.12/§6.11/§6.10 为历史版本）。
 
 | 项 | 状态/说明 |
 | --- | --- |

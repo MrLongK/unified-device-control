@@ -1557,6 +1557,12 @@ export const IpcChannel = {
   adapterRevoke: 'adapters:revoke',
   adapterCheckUpdates: 'adapters:check-updates',
   adapterApplyUpdate: 'adapters:apply-update',
+  /* 跨品牌适配平台（新增旁路子系统；不改变旧通道语义） */
+  adapterPlatformSnapshot: 'adapter-platform:snapshot',
+  adapterPlatformRead: 'adapter-platform:read',
+  adapterPlatformWrite: 'adapter-platform:write',
+  adapterPlatformVirtual: 'adapter-platform:virtual',
+  adapterPlatformCatalogUpdate: 'adapter-platform:catalog-update',
 } as const
 
 export type IpcChannelName = (typeof IpcChannel)[keyof typeof IpcChannel]

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, Tray, dialog, nativeImage, shell, type NativeImage, type MenuItemConstructorOptions } from 'electron'
 import { registerIpcHandlers, broadcastDeviceEvent, broadcastHidChanged, broadcastHubState, broadcastProfileChanged, broadcastCatalogChanged, broadcastSettingsChanged, broadcastResourcesChanged } from './ipc'
@@ -48,6 +48,23 @@ import { ResourceClient, createHttpFetch } from './resources/client'
 import { ResourceHubService } from './resources/hub'
 import { Updater, createUpdaterFetch } from './updates/updater'
 import { AdapterAuthorizationStore } from './adapter-registry/authorization'
+import { AdapterRegistry } from './adapter-platform/registry'
+import { createDefaultAdapters, detectHidKind } from './adapter-platform/adapters'
+import { VirtualDeviceProvider } from './adapter-platform/virtual/provider'
+import { AdapterPlatformService } from './adapter-platform/unified-service'
+import { loadAdapterCatalogFromDir } from './adapter-platform/catalog'
+import { fallbackCatalogBundle, fallbackVirtualProfiles } from './adapter-platform/fallback'
+import { CatalogReleaseService } from './adapter-platform/catalog-release'
+import type { TrustedKey } from './adapter-platform/catalog-release'
+import type { RealDeviceCandidate, RealRateBridge } from './adapter-platform/types'
+import { applyVirtualAction } from './adapter-platform/virtual-actions'
+import { runHubResearch, renderHubResearchMarkdown } from './adapter-platform/research/hub-research'
+import type { CatalogBundle, HubResearchTarget, VirtualProfiles } from '../shared/adapter-platform'
+import {
+  adapterCapabilityReadResultSchema,
+  adapterCapabilityWriteResultSchema,
+  adapterPlatformSnapshotSchema,
+} from '../shared/adapter-platform'
 
 const isEnumerateMode = process.argv.includes('--hid-enumerate')
 const isSmokeMode = process.argv.includes('--smoke')
@@ -77,6 +94,9 @@ const isKeymapE4Mode = process.argv.includes('--keymap-e4')
 const isMagneticE4Mode = process.argv.includes('--magnetic-e4')
 /** 仅调试门禁：--e4-no-force 时不向 KeyboardControlService 传 force，验证 E4 常量门禁已开。 */
 const isE4NoForce = process.argv.includes('--e4-no-force')
+const isAdapterPlatformSmokeMode = process.argv.includes('--adapter-platform-smoke')
+const isAdapterLabUiSmokeMode = process.argv.includes('--adapter-lab-ui-smoke')
+const isHubResearchMode = process.argv.includes('--hub-research')
 /** 所有 CLI/自检模式：不参与单实例锁、不创建托盘、不启动自动切换。 */
 const isCliMode =
   isEnumerateMode ||
@@ -99,7 +119,10 @@ const isCliMode =
   isKeymapE4Mode ||
   isMagneticE4Mode ||
   isHubProbeMode ||
-  isHubOpenSmokeMode
+  isHubOpenSmokeMode ||
+  isAdapterPlatformSmokeMode ||
+  isAdapterLabUiSmokeMode ||
+  isHubResearchMode
 
 // --data-dir 在单实例锁之前生效：不同数据目录的实例互不干扰，测试不污染真实 userData
 if (dataDirArg) {
@@ -230,6 +253,12 @@ const CAPTURE_THEMES = ['light', 'dark'] as const
 interface CreateRuntimeOptions {
   /** 适配器导入的文件选择：默认系统对话框；UI smoke 可注入固定示例文件。 */
   adapterFilePicker?: () => Promise<string | null>
+  /** 资料库目录覆盖（缺省 app.getAppPath()/resources/adapter-catalog；测试可注入夹具目录）。 */
+  adapterCatalogDir?: string
+  /** 目录更新源覆盖（缺省 --catalog-release-url / 环境变量 KMHUB_CATALOG_RELEASE_URL）。 */
+  catalogReleaseUrl?: string
+  /** 目录更新信任公钥（缺省 --catalog-trusted-keys / 环境变量 KMHUB_CATALOG_TRUSTED_KEYS）。 */
+  catalogTrustedKeys?: TrustedKey[]
 }
 
 /** 默认适配器文件选择：系统对话框，默认 documents，仅 json 文件（大小上限由 ResourceHubService 校验）。 */
@@ -257,6 +286,12 @@ function createRuntime(options: CreateRuntimeOptions = {}): {
   catalog: CatalogService
   settings: AppSettingsStore
   resourceHub: ResourceHubService
+  /** 跨品牌适配平台：统一服务（真实+虚拟）、虚拟 Provider、签名目录更新。 */
+  adapterPlatform: {
+    service: AdapterPlatformService
+    catalogRelease: CatalogReleaseService
+    virtual: VirtualDeviceProvider
+  }
 } {
   const transport = new MockTransport(
     MOCK_DEVICES.map((device) => ({ deviceKey: device.deviceKey, values: device.initialValues })),
@@ -325,7 +360,130 @@ function createRuntime(options: CreateRuntimeOptions = {}): {
       resourceCache.put(id, version, Buffer.from(text, 'utf8'), contentSha256).ok,
     emit: broadcastResourcesChanged,
   })
-  return { service, hid, locks, identity, hub, showcase, keyboard, profiles, catalog, settings, resourceHub }
+
+  /* ---------------- 跨品牌适配平台（旁路新增；不改变既有真实设备/证明链路） ---------------- */
+  // 资料库与虚拟档案随应用打包在 resources/adapter-catalog；加载失败时回退内置兜底并记录日志（不阻断启动）。
+  const adapterCatalogDir = options.adapterCatalogDir ?? join(app.getAppPath(), 'resources', 'adapter-catalog')
+  let loadedCatalog: { catalog: CatalogBundle; virtualProfiles: VirtualProfiles }
+  try {
+    loadedCatalog = loadAdapterCatalogFromDir(adapterCatalogDir)
+  } catch (error) {
+    process.stdout.write(`ADAPTER_CATALOG_LOAD_ERROR=${JSON.stringify(describeError(error))}\n`)
+    loadedCatalog = { catalog: fallbackCatalogBundle(), virtualProfiles: fallbackVirtualProfiles() }
+  }
+  const adapterRegistry = new AdapterRegistry(createDefaultAdapters())
+  const virtualProvider = new VirtualDeviceProvider({ profiles: loadedCatalog.virtualProfiles })
+  const realRateBridge: RealRateBridge = {
+    read: async (deviceKey) => {
+      const result = await keyboard.readReportRate(deviceKey)
+      return { value: result.value }
+    },
+    write: async (input) => {
+      const result = await keyboard.writeReportRate({
+        deviceKey: input.deviceKey,
+        capabilityId: input.capabilityId,
+        value: input.value,
+      })
+      return {
+        status: result.status,
+        requestedValue: result.requestedValue,
+        ...(result.beforeValue !== undefined ? { beforeValue: result.beforeValue } : {}),
+        ...(result.readbackValue !== undefined ? { readbackValue: result.readbackValue } : {}),
+        ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+        message: result.message,
+        ...(result.verifiedAt ? { verifiedAt: result.verifiedAt } : {}),
+      }
+    },
+  }
+  // 真实设备候选：只来自本机 HID 枚举 + 身份解析（虚拟设备永不进入此路径）。
+  const realDeviceCandidates = async (): Promise<RealDeviceCandidate[]> => {
+    const identities = await identity.map()
+    const snapshot = hid.getSnapshot()
+    const byKey = new Map((snapshot?.devices ?? []).map((device) => [device.deviceKey, device]))
+    return identities.map((resolved) => {
+      const device = byKey.get(resolved.deviceKey)
+      const modelId =
+        resolved.modelId ??
+        (resolved.status === 'identified' && resolved.candidates.length === 1 ? resolved.candidates[0]?.modelId ?? null : null)
+      const model = modelId ? loadedCatalog.catalog.models.find((item) => item.modelId === modelId) ?? null : null
+      const usages = (device?.interfaces ?? []).map((item) => ({ usagePage: item.usagePage, usage: item.usage }))
+      const kind = model ? model.kind : detectHidKind({ usages })
+      return {
+        deviceKey: resolved.deviceKey,
+        modelId,
+        ...(device?.vendorId !== undefined ? { vendorId: device.vendorId } : {}),
+        ...(device?.productId !== undefined ? { productId: device.productId } : {}),
+        ...(device?.product !== undefined ? { product: device.product } : {}),
+        ...(device?.manufacturer !== undefined ? { manufacturer: device.manufacturer } : {}),
+        ...(device?.interfaceCount !== undefined ? { interfaceCount: device.interfaceCount } : {}),
+        usages,
+        kind,
+      }
+    })
+  }
+  const adapterPlatformService = new AdapterPlatformService({
+    catalog: loadedCatalog.catalog,
+    virtualProfiles: loadedCatalog.virtualProfiles,
+    registry: adapterRegistry,
+    virtual: virtualProvider,
+    realDevices: realDeviceCandidates,
+    realRateBridge,
+  })
+  const catalogReleaseUrl = options.catalogReleaseUrl ?? readArg('catalog-release-url') ?? process.env.KMHUB_CATALOG_RELEASE_URL ?? ''
+  const catalogTrustedKeys = options.catalogTrustedKeys ?? parseTrustedKeys(readArg('catalog-trusted-keys') ?? process.env.KMHUB_CATALOG_TRUSTED_KEYS)
+  const catalogRelease = new CatalogReleaseService({
+    stateDir: join(app.getPath('userData'), 'adapter-catalog'),
+    bundledCatalog: loadedCatalog.catalog,
+    fetchImpl: async (url) => {
+      const response = await createHttpFetch()(url, { timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 })
+      if (response.ok) return { ok: true, status: response.status, body: new TextDecoder().decode(response.body) }
+      return { ok: false, status: response.status ?? 0, error: response.error }
+    },
+    releaseUrl: catalogReleaseUrl,
+    appVersion: app.getVersion(),
+    trustedKeys: catalogTrustedKeys,
+  })
+  return {
+    service,
+    hid,
+    locks,
+    identity,
+    hub,
+    showcase,
+    keyboard,
+    profiles,
+    catalog,
+    settings,
+    resourceHub,
+    adapterPlatform: { service: adapterPlatformService, catalogRelease, virtual: virtualProvider },
+  }
+}
+
+/** 解析目录更新的信任公钥：支持 JSON 字符串或 JSON 文件路径；无效条目忽略（空列表 = 拒绝一切远端目录）。 */
+function parseTrustedKeys(raw: string | undefined): TrustedKey[] {
+  if (!raw || raw.trim().length === 0) return []
+  let text = raw
+  try {
+    if (existsSync(raw)) text = readFileSync(raw, 'utf8')
+  } catch {
+    // 非文件路径：按 JSON 字符串处理
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown
+    if (!Array.isArray(parsed)) return []
+    const keys: TrustedKey[] = []
+    for (const entry of parsed) {
+      if (entry && typeof entry === 'object') {
+        const record = entry as Record<string, unknown>
+        if (typeof record.keyId === 'string' && record.keyId.length > 0 && typeof record.publicKeyPem === 'string' && record.publicKeyPem.includes('BEGIN PUBLIC KEY')) {
+          keys.push({ keyId: record.keyId, publicKeyPem: record.publicKeyPem })
+        }
+      }
+    }
+    return keys
+  } catch {
+    return []
+  }
 }
 
 function createWindow(options: { show?: boolean; width?: number; height?: number } = {}): BrowserWindow {
@@ -1045,6 +1203,7 @@ async function runUiRoutesSmokeMode(): Promise<void> {
   })
   const expectations: Array<[string, string]> = [
     ['devices', '我的设备'],
+    ['adapterLab', '适配器测试台'],
     ['device', '设备详情'],
     ['deviceInfo', '设备信息'],
     ['keymap', '键盘改键'],
@@ -1675,11 +1834,357 @@ async function runHubOpenSmokeMode(): Promise<void> {
   app.quit()
 }
 
+/**
+ * 跨品牌适配平台 headless smoke（无窗口、不写真实设备）：
+ * 统一服务（真实只读 + 虚拟读写/故障注入/隔离）+ 目录加载 + 签名目录更新状态。
+ * 依赖本机 RS7 仅做只读读取；虚拟设备全程内存态，不写入任何真实 userData/证据/配置。
+ */
+async function runAdapterPlatformSmokeMode(): Promise<void> {
+  const providedDir = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
+  const tempRoot = providedDir ?? join(app.getPath('temp'), `kmhub-adapter-platform-smoke-${Date.now()}`)
+  mkdirSync(tempRoot, { recursive: true })
+  app.setPath('userData', tempRoot)
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const checks: Array<{ id: string; ok: boolean; detail?: string }> = []
+  const check = (id: string, ok: boolean, detail?: string): void => {
+    checks.push({ id, ok, ...(detail !== undefined ? { detail } : {}) })
+  }
+  const platform = runtime.adapterPlatform
+  try {
+    const status = await platform.catalogRelease.status()
+    const rawSnapshot = await platform.service.snapshot()
+    const snapshotParsed = adapterPlatformSnapshotSchema.safeParse({ ...rawSnapshot, catalogUpdate: status })
+    check('snapshot-schema', snapshotParsed.success, `${rawSnapshot.catalog.catalogVersion} models=${rawSnapshot.catalog.modelCount} protocols=${rawSnapshot.catalog.protocolCount} brands=${rawSnapshot.catalog.brandCount} adapters=${rawSnapshot.adapters.length}`)
+    check('catalog-counts', rawSnapshot.catalog.modelCount === 7 && rawSnapshot.catalog.protocolCount === 6 && rawSnapshot.catalog.brandCount === 4 && rawSnapshot.catalog.catalogVersion === '1.0.0')
+    check('adapters-registered', rawSnapshot.adapters.length === 6 && rawSnapshot.adapters.some((item) => item.adapterId === 'atk.rs7-rgb.keyboard'))
+
+    const realDevices = rawSnapshot.devices.filter((item) => item.source === 'real')
+    const rs7 = realDevices.find((item) => item.deviceKey === 'hid:373b:1044:atk-rs7-rgb')
+    const z1 = realDevices.find((item) => item.deviceKey === 'hid:373b:101b:atk-mouse-8k-dongle')
+    check('real-rs7-listed', !!rs7 && rs7.adapterId === 'atk.rs7-rgb.keyboard' && rs7.protocolFamily === 'atk.rs7-hid' && rs7.verificationLevel === 'L3', rs7 ? `${rs7.displayName} caps=${rs7.capabilities.length}` : 'not-connected')
+    check('real-mouse-listed', !!z1 && z1.adapterId === 'atk.compx.mouse-8k-dongle' && z1.verificationLevel === 'L2', z1 ? `${z1.displayName} caps=${z1.capabilities.length}` : 'not-connected')
+    if (rs7) {
+      const read = await platform.service.read({ deviceKey: rs7.deviceKey, capabilityId: 'keyboard.polling_rate' })
+      const schemaOk = adapterCapabilityReadResultSchema.safeParse(read).success
+      check('real-rs7-rate-read', read.ok && typeof read.value === 'number' && read.source === 'real' && read.simulated === false && schemaOk, `value=${String(read.value)} Hz`)
+      const gated = await platform.service.write({ deviceKey: rs7.deviceKey, capabilityId: 'keyboard.keymap', value: 1 })
+      const parsedGated = adapterCapabilityWriteResultSchema.safeParse(gated).success
+      check('real-rs7-structured-write-gated', gated.status === 'rejected' && gated.errorCode === 'UNSUPPORTED_CAPABILITY' && parsedGated)
+      const socd = await platform.service.read({ deviceKey: rs7.deviceKey, capabilityId: 'keyboard.socd' })
+      check('real-rs7-readonly-not-exposed', socd.ok === false && socd.errorCode === 'UNSUPPORTED_CAPABILITY')
+    }
+    if (z1) {
+      const w = await platform.service.write({ deviceKey: z1.deviceKey, capabilityId: 'mouse.polling_rate', value: 1000 })
+      check('real-mouse-unverified-write-gated', w.status === 'rejected' && w.errorCode === 'DEVICE_NOT_VERIFIED', w.errorCode)
+    }
+    check('catalog-update-untouched', status.state === 'not-configured' && status.signature === 'not-checked', status.state)
+
+    // 虚拟设备：添加 → 读取 → 模拟写入 → 回读验证
+    applyVirtualAction(platform.virtual, { action: 'add', profileId: 'virtual.magnetic-75' })
+    const view = (await platform.service.snapshot()).virtual.devices[0]
+    const virtualKey = view?.deviceKey ?? ''
+    check('virtual-magnetic-added', !!view && view.profileId === 'virtual.magnetic-75' && view.connected, virtualKey)
+    const vRead = await platform.service.read({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation' })
+    check('virtual-read', vRead.ok && vRead.value === 1.5 && vRead.source === 'virtual' && vRead.simulated === true && vRead.level === 'L2')
+    const vWrite = await platform.service.write({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation', value: 2 })
+    const vWriteSchema = adapterCapabilityWriteResultSchema.safeParse(vWrite).success
+    check('virtual-write-simulated', vWrite.ok && vWrite.status === 'verified' && vWrite.readbackValue === 2 && vWrite.simulated === true && vWrite.message.includes('不代表真机验证') && vWriteSchema)
+    const vOut = await platform.service.write({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation', value: 9 })
+    check('virtual-write-range-gate', vOut.status === 'rejected' && vOut.errorCode === 'WRITE_REJECTED')
+    const vReadOnly = await platform.service.write({ deviceKey: virtualKey, capabilityId: 'keyboard.socd', value: true })
+    check('virtual-readonly-gate', vReadOnly.status === 'rejected' && vReadOnly.errorCode === 'UNSUPPORTED_CAPABILITY')
+
+    // 故障注入：写被忽略 → 回读不一致并恢复原值（一次性 → 第二次成功）
+    applyVirtualAction(platform.virtual, { action: 'set-fault', deviceKey: virtualKey, kind: 'write-ignored', capabilityId: 'keyboard.actuation', remaining: 1 })
+    const vMismatch = await platform.service.write({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation', value: 2.5 })
+    check('virtual-fault-write-ignored', vMismatch.status === 'mismatch' && vMismatch.restored === true && vMismatch.readbackValue === 2 && vMismatch.errorCode === 'READBACK_MISMATCH')
+    const vSecond = await platform.service.write({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation', value: 2.5 })
+    check('virtual-fault-one-shot', vSecond.ok && vSecond.status === 'verified' && vSecond.readbackValue === 2.5)
+
+    // 故障注入：读超时 / 写被拒 / 设备断开
+    applyVirtualAction(platform.virtual, { action: 'set-fault', deviceKey: virtualKey, kind: 'read-timeout', capabilityId: 'keyboard.actuation', remaining: 1 })
+    const vTimeout = await platform.service.read({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation' })
+    check('virtual-fault-read-timeout', vTimeout.ok === false && vTimeout.errorCode === 'PROTOCOL_TIMEOUT')
+    applyVirtualAction(platform.virtual, { action: 'set-fault', deviceKey: virtualKey, kind: 'write-rejected', capabilityId: 'keyboard.actuation', remaining: 1 })
+    const vRejected = await platform.service.write({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation', value: 3 })
+    check('virtual-fault-write-rejected', vRejected.status === 'rejected' && vRejected.errorCode === 'WRITE_REJECTED')
+    applyVirtualAction(platform.virtual, { action: 'set-fault', deviceKey: virtualKey, kind: 'disconnect', remaining: 1 })
+    const vDisc = await platform.service.read({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation' })
+    check('virtual-fault-disconnect', vDisc.ok === false && vDisc.errorCode === 'DEVICE_NOT_FOUND')
+    applyVirtualAction(platform.virtual, { action: 'set-connected', deviceKey: virtualKey, connected: true })
+    const vReconnect = await platform.service.read({ deviceKey: virtualKey, capabilityId: 'keyboard.actuation' })
+    check('virtual-reconnect', vReconnect.ok === true && vReconnect.value === 2.5)
+
+    // 隔离：虚拟设备不进入真实 identity/showcase/profiles/目录型号
+    const identities = await runtime.identity.map()
+    check('virtual-not-in-identity', !identities.some((item) => item.deviceKey.startsWith('virtual:')))
+    const shown = await runtime.showcase.list()
+    check('virtual-not-in-showcase', !shown.some((item) => (item.deviceKey ?? '').startsWith('virtual:')))
+    const profiles = await runtime.profiles.snapshot()
+    check('virtual-not-in-profiles', !profiles.devices.some((item) => item.deviceKey.startsWith('virtual:')))
+    check('catalog-version-unchanged', rawSnapshot.catalog.catalogVersion === '1.0.0')
+
+    // 日志与重置（dev console 展示的是 provider 日志 snapshot.virtual.logs；service.logsList 为平台内部操作记录）
+    const logsBefore = platform.service.logsList()
+    const virtualLogsBefore = platform.service.virtualSnapshot().logs
+    check('platform-logs', logsBefore.some((entry) => entry.source === 'virtual' && entry.operation === 'write' && entry.ok) && logsBefore.some((entry) => entry.source === 'real' && entry.operation === 'read') && virtualLogsBefore.length > 0, `virtualLogs=${virtualLogsBefore.length}`)
+    applyVirtualAction(platform.virtual, { action: 'clear-logs' })
+    const virtualLogsAfter = platform.service.virtualSnapshot().logs
+    check('platform-logs-cleared', virtualLogsAfter.length === 0, `${virtualLogsAfter.length}`)
+    applyVirtualAction(platform.virtual, { action: 'reset' })
+    const afterReset = await platform.service.snapshot()
+    check('virtual-reset', afterReset.virtual.devices.length === 0)
+
+    // 隔离：虚拟设备不出现在真实持久化（device-presence / profiles）中
+    const presencePath = join(tempRoot, 'device-presence.json')
+    const profilesPath = join(tempRoot, 'profiles.json')
+    const presenceHasVirtual = existsSync(presencePath) && readFileSync(presencePath, 'utf8').includes('virtual:')
+    const profilesHasVirtual = existsSync(profilesPath) && readFileSync(profilesPath, 'utf8').includes('virtual:')
+    check('no-virtual-in-real-storage', !presenceHasVirtual && !profilesHasVirtual, `presence=${existsSync(presencePath)} profiles=${existsSync(profilesPath)}`)
+  } catch (error) {
+    checks.push({ id: 'exception', ok: false, detail: JSON.stringify(describeError(error)) })
+  }
+  const ok = checks.length > 0 && checks.every((item) => item.ok)
+  process.stdout.write(`ADAPTER_PLATFORM_SMOKE=${JSON.stringify({ ok, checks, dataDir: tempRoot }, null, 2)}\n`)
+  if (!ok) process.exitCode = 1
+  runtime.hid.stop()
+  app.quit()
+}
+
+/**
+ * 适配器测试台 UI smoke（真实窗口、临时 userData、无真实设备写入）：
+ * 加载 adapterLab 隐藏路由，操作虚拟设备添加/读取/模拟写入/故障注入/日志/重置/目录更新，并检查统一设备列表。
+ */
+async function runAdapterLabUiSmokeMode(): Promise<void> {
+  const providedDir = process.argv.find((item) => item.startsWith('--data-dir='))?.slice('--data-dir='.length)
+  const tempRoot = providedDir ?? join(app.getPath('temp'), `kmhub-adapter-lab-smoke-${Date.now()}`)
+  mkdirSync(tempRoot, { recursive: true })
+  app.setPath('userData', tempRoot)
+  const runtime = createRuntime()
+  registerIpcHandlers(runtime)
+  const window = createWindow({ show: false, width: 1440, height: 900 })
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+  const exec = <T,>(script: string): Promise<T> => window.webContents.executeJavaScript(script, true) as Promise<T>
+  const checks: Array<{ id: string; ok: boolean; detail?: string }> = []
+  const check = (id: string, ok: boolean, detail?: string): void => {
+    checks.push({ id, ok, ...(detail !== undefined ? { detail } : {}) })
+  }
+  const consoleErrors: string[] = []
+  window.webContents.on('console-message', (details) => {
+    if (details.level === 'error') consoleErrors.push(details.message)
+  })
+  const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 12000): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (await predicate()) return true
+      await pause(200)
+    }
+    return await predicate()
+  }
+  const bodyText = (): Promise<string> => exec<string>('document.body.innerText')
+  const rowResult = (capId: string): Promise<string> =>
+    exec<string>(
+      `(() => { const row = document.querySelector('[data-testid="lab-capability-row"][data-capability-id="${capId}"]'); const el = row ? row.querySelector('[data-testid="lab-capability-result"]') : null; return el ? (el.textContent || '').trim() : '' })()`,
+    )
+  const setTarget = (capId: string, value: string): Promise<boolean> =>
+    exec<boolean>(
+      `(() => { const row = document.querySelector('[data-testid="lab-capability-row"][data-capability-id="${capId}"]'); const input = row ? row.querySelector('[data-testid="lab-target"]') : null; if (!input) return false; const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`,
+    )
+  const clickTid = (tid: string): Promise<boolean> =>
+    exec<boolean>(
+      `(() => { const el = document.querySelector('[data-testid="${tid}"]'); if (!el) return false; el.click(); return true })()`,
+    )
+  try {
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'adapterLab', theme: 'dark' } })
+    await pause(800)
+    const loaded = await waitFor(async () => (await exec<boolean>("!!document.querySelector('[data-testid=\"lab-unified-list\"]')")) || (await bodyText()).includes('load-error'))
+    const text = await bodyText()
+    check('page-title', text.includes('适配器测试台'), text.slice(0, 60))
+    check('unified-list-loaded', loaded && (await exec<boolean>("!!document.querySelector('[data-testid=\"lab-unified-list\"]')")))
+    const realRows = await exec<number>("document.querySelectorAll('[data-testid=\"lab-unified-device\"][data-source=\"real\"]').length")
+    check('real-device-rows', realRows >= 0, `real=${realRows}`)
+    const unifiedText = await exec<string>("(document.querySelector('[data-testid=\"lab-unified-list\"]')?.textContent || '')")
+    if (realRows > 0) check('real-device-adapter-info', unifiedText.includes('atk.rs7-rgb.keyboard') || unifiedText.includes('atk.compx.mouse-8k-dongle'), unifiedText.slice(0, 120))
+    check('catalog-summary', text.includes('1.0.0') && text.includes('6') && text.includes('7'))
+
+    // 选择虚拟磁轴档案并添加
+    check('profile-button', await clickTid('lab-profile-virtual.magnetic-75'))
+    await pause(250)
+    check('add-virtual', await clickTid('lab-add-virtual'))
+    const virtualAppeared = await waitFor(async () => (await exec<number>("document.querySelectorAll('[data-testid=\"lab-virtual-device\"]').length")) >= 1)
+    check('virtual-row-added', virtualAppeared)
+    check('unified-virtual-row', await exec<boolean>("!!document.querySelector('[data-testid=\"lab-unified-device\"][data-source=\"virtual\"]')"))
+    const virtualRowMeta = await exec<{ key: string; profile: string; connected: string } | null>(
+      `(() => { const el = document.querySelector('[data-testid="lab-virtual-device"]'); return el ? { key: el.getAttribute('data-device-key') || '', profile: el.getAttribute('data-profile-id') || '', connected: el.getAttribute('data-connected') || '' } : null })()`,
+    )
+    check('virtual-row-meta', !!virtualRowMeta && virtualRowMeta.profile === 'virtual.magnetic-75' && virtualRowMeta.connected === 'true', JSON.stringify(virtualRowMeta))
+    const virtualKey = virtualRowMeta?.key ?? ''
+    const capRows = await exec<number>("document.querySelectorAll('[data-testid=\"lab-capability-row\"]').length")
+    check('capability-rows', capRows >= 5, `rows=${capRows}`)
+
+    // 读取 actuation
+    check('click-read', await exec<boolean>("(() => { const row = document.querySelector('[data-testid=\"lab-capability-row\"][data-capability-id=\"keyboard.actuation\"]'); const b = row ? row.querySelector('[data-testid=\"lab-read\"]') : null; if (!b) return false; b.click(); return true })()"))
+    await waitFor(async () => (await rowResult('keyboard.actuation')).length > 0)
+    const readText = await rowResult('keyboard.actuation')
+    check('read-result', readText.includes('读取成功') && readText.includes('1.5'), readText.slice(0, 80))
+
+    // 写入 2（模拟成功）
+    check('set-target-2', await setTarget('keyboard.actuation', '2'))
+    await pause(200)
+    check('click-write', await exec<boolean>("(() => { const row = document.querySelector('[data-testid=\"lab-capability-row\"][data-capability-id=\"keyboard.actuation\"]'); const b = row ? row.querySelector('[data-testid=\"lab-write\"]') : null; if (!b || b.disabled) return false; b.click(); return true })()"))
+    await waitFor(async () => (await rowResult('keyboard.actuation')).includes('写入'))
+    const writeText = await rowResult('keyboard.actuation')
+    check('write-simulated-result', writeText.includes('模拟写入成功') || writeText.includes('写入成功'), writeText.slice(0, 80))
+    const ipcAfterWrite = await exec<{ value?: number | boolean | string; simulated?: boolean }>(
+      `window.deviceAPI.adapterPlatform.read({ deviceKey: ${JSON.stringify(virtualKey)}, capabilityId: 'keyboard.actuation' })`,
+    )
+    check('write-readback-via-ipc', ipcAfterWrite.value === 2 && ipcAfterWrite.simulated === true, JSON.stringify(ipcAfterWrite))
+
+    // 注入 write-ignored（作用于全部能力）→ 写入不一致
+    await clickTid('lab-fault-write-ignored')
+    await pause(200)
+    check('inject-fault', await clickTid('lab-inject-fault'))
+    await pause(400)
+    check('fault-visible', (await bodyText()).includes('write-ignored'))
+    check('set-target-2.5', await setTarget('keyboard.actuation', '2.5'))
+    await pause(250)
+    check('click-write-again', await exec<boolean>("(() => { const row = document.querySelector('[data-testid=\"lab-capability-row\"][data-capability-id=\"keyboard.actuation\"]'); const b = row ? row.querySelector('[data-testid=\"lab-write\"]') : null; if (!b || b.disabled) return false; b.click(); return true })()"))
+    await waitFor(async () => (await rowResult('keyboard.actuation')).includes('回读不一致'))
+    const mismatchText = await rowResult('keyboard.actuation')
+    check('write-mismatch-result', mismatchText.includes('回读不一致'), mismatchText.slice(0, 80))
+    const ipcAfterMismatch = await exec<{ value?: number | boolean | string }>(
+      `window.deviceAPI.adapterPlatform.read({ deviceKey: ${JSON.stringify(virtualKey)}, capabilityId: 'keyboard.actuation' })`,
+    )
+    check('mismatch-restored-value', ipcAfterMismatch.value === 2, JSON.stringify(ipcAfterMismatch))
+
+    // 日志 / 清空 / 重置
+    const logRows = await exec<number>("document.querySelectorAll('[data-testid=\"lab-logs\"] [data-testid=\"lab-log-entry\"]').length")
+    check('log-entries', logRows > 0, `logs=${logRows}`)
+    check('click-clear-logs', await clickTid('lab-clear-logs'))
+    const logsCleared = await waitFor(async () => (await exec<number>("document.querySelectorAll('[data-testid=\"lab-logs\"] [data-testid=\"lab-log-entry\"]').length")) === 0)
+    check('logs-cleared', logsCleared)
+    check('catalog-update-panel', (await bodyText()).includes('状态：'), (await bodyText()).slice(0, 0))
+    check('click-reset', await clickTid('lab-reset'))
+    const resetDone = await waitFor(async () => (await exec<number>("document.querySelectorAll('[data-testid=\"lab-virtual-device\"]').length")) === 0)
+    check('reset-clears-virtual', resetDone)
+
+    // 诊断页入口：适配器测试台卡片可进入
+    await window.loadFile(join(__dirname, '../renderer/index.html'), { query: { route: 'diagnostics', theme: 'dark' } })
+    await pause(900)
+    const diagText = await bodyText()
+    check('diagnostics-lab-entry', diagText.includes('适配器测试台') && (await exec<boolean>("!!document.querySelector('[data-testid=\"lab-open\"]')")))
+    check('diagnostics-scan-intact', diagText.includes('设备扫描'))
+
+    check('console-errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
+  } catch (error) {
+    checks.push({ id: 'exception', ok: false, detail: JSON.stringify(describeError(error)) })
+  }
+  const ok = checks.length > 0 && checks.every((item) => item.ok)
+  process.stdout.write(`ADAPTER_LAB_UI_SMOKE=${JSON.stringify({ ok, checks, consoleErrors, dataDir: tempRoot }, null, 2)}\n`)
+  if (!ok) process.exitCode = 1
+  runtime.hid.stop()
+  if (!window.isDestroyed()) window.destroy()
+  app.quit()
+}
+
+/**
+ * Hub Research CLI：只抓公开 https 资源做静态分析，不执行远程 JS/WASM、不触设备、不写 userData。
+ * 用法：--hub-research --brand=ATK --model="ATK RS7 RGB" --hub-url=https://hub.atk.pro/ [--product-url=...] [--hub-research-out=<dir>]
+ */
+async function runHubResearchMode(): Promise<void> {
+  const productUrl = readArg('product-url')
+  const target: HubResearchTarget = {
+    brand: readArg('brand') ?? 'ATK',
+    modelName: readArg('model') ?? 'ATK RS7 RGB',
+    hubUrl: readArg('hub-url') ?? 'https://hub.atk.pro/',
+    ...(productUrl ? { productUrl } : {}),
+    downloadUrls: [],
+  }
+  const outDir = readArg('hub-research-out') ?? join(process.cwd(), 'docs', 'hub-research')
+  mkdirSync(outDir, { recursive: true })
+  const httpFetch = createHttpFetch()
+  const allowedHosts = new Set<string>(['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'github.com', 'bpcdn.atkgear.com'])
+  for (const url of [target.hubUrl, ...(target.productUrl ? [target.productUrl] : [])]) {
+    try {
+      allowedHosts.add(new URL(url).hostname.toLowerCase())
+    } catch {
+      // 非法 URL 由 runHubResearch 校验并抛错
+    }
+  }
+  let fetchCount = 0
+  let totalBytes = 0
+  try {
+    const report = await runHubResearch({
+      target,
+      fetchImpl: async (url) => {
+        fetchCount += 1
+        const response = await httpFetch(url, { timeoutMs: 8000, maxBytes: 1_500_000 })
+        if (response.ok) {
+          const bytes = response.body.byteLength
+          totalBytes += bytes
+          return {
+            ok: true,
+            status: response.status,
+            ...(response.contentType ? { contentType: response.contentType } : {}),
+            body: new TextDecoder().decode(response.body),
+          }
+        }
+        return { ok: false, status: response.status ?? 0, error: response.error }
+      },
+      allowedHosts: [...allowedHosts],
+      maxScripts: 12,
+    })
+    const slug = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'target'
+    const baseName = `hub-research-${slug(target.brand)}-${slug(target.modelName)}-${Date.now()}`
+    const jsonPath = join(outDir, `${baseName}.json`)
+    const mdPath = join(outDir, `${baseName}.md`)
+    writeFileSync(jsonPath, JSON.stringify(report, null, 2) + '\n', 'utf8')
+    writeFileSync(mdPath, renderHubResearchMarkdown(report), 'utf8')
+    process.stdout.write(
+      `HUB_RESEARCH=${JSON.stringify(
+        {
+          ok: true,
+          target: { brand: target.brand, model: target.modelName, hubUrl: target.hubUrl },
+          grade: report.evidence.grade,
+          mechanisms: report.findings.mechanisms,
+          filterCount: report.findings.webhidFilters.length,
+          modelHintCount: report.findings.modelHints.length,
+          paramHintCount: report.findings.paramHints.length,
+          endpointCount: report.findings.endpoints.length,
+          scriptCount: report.findings.scriptCount,
+          wasmCount: report.findings.wasmCount,
+          artifactCount: report.artifacts.length,
+          fetchCount,
+          totalBytes,
+          unknowns: report.evidence.unknowns,
+          outJson: jsonPath,
+          outMd: mdPath,
+        },
+        null,
+        2,
+      )}\n`,
+    )
+  } catch (error) {
+    process.stdout.write(`HUB_RESEARCH_ERROR=${JSON.stringify(describeError(error), null, 2)}\n`)
+    process.exitCode = 2
+  }
+  app.quit()
+}
+
 async function runCaptureMode(): Promise<void> {
   const runtime = createRuntime()
   registerIpcHandlers(runtime)
   await runtime.hid.scanNow()
   await runtime.showcase.list().catch(() => undefined)
+  // 可选：截图前添加虚拟设备（仅内存态，用于测试台/统一设备列表截图证据）
+  for (const profileId of (readArg('virtual-profile') ?? '').split(',').filter(Boolean)) {
+    try {
+      applyVirtualAction(runtime.adapterPlatform.virtual, { action: 'add', profileId })
+    } catch (error) {
+      process.stdout.write(`CAPTURE_VIRTUAL_ERROR=${JSON.stringify(describeError(error))}\n`)
+    }
+  }
   const outDir =  readArg('out') ?? join(process.cwd(), 'docs', 'screenshots')
   const onlyPages = readArg('pages')?.split(',').filter(Boolean)
   const onlySizes = readArg('sizes')?.split(',').filter(Boolean)
@@ -1697,6 +2202,7 @@ async function runCaptureMode(): Promise<void> {
   const rs7ShowcaseKey = readArg('device') ?? 'atk-hub:atk.aero-rs7-rgb'
   const pages = [
     'dashboard',
+    'adapterLab',
     'device',
     'deviceInfo',
     'keymap',
@@ -2579,6 +3085,18 @@ void app.whenReady().then(async () => {
   }
   if (isHubOpenSmokeMode) {
     await runHubOpenSmokeMode()
+    return
+  }
+  if (isAdapterPlatformSmokeMode) {
+    await runAdapterPlatformSmokeMode()
+    return
+  }
+  if (isAdapterLabUiSmokeMode) {
+    await runAdapterLabUiSmokeMode()
+    return
+  }
+  if (isHubResearchMode) {
+    await runHubResearchMode()
     return
   }
   if (isCaptureMode) {

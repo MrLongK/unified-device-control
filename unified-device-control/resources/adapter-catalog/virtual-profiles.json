@@ -1,0 +1,548 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "profileId": "virtual.qmk-65",
+      "modelId": "virtual.qmk-65",
+      "displayName": "虚拟机械键盘 · QMK 65%",
+      "kind": "keyboard",
+      "protocolFamily": "qmk.raw-hid",
+      "description": "虚拟 QMK Raw HID 机械键盘（65% 布局参考）：用于协议模拟、故障注入与自动化测试；不对应任何真实产品。",
+      "capabilities": [
+        {
+          "id": "keyboard.polling_rate",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "hz",
+          "options": [
+            125,
+            250,
+            500,
+            1000
+          ]
+        },
+        {
+          "id": "keyboard.keymap",
+          "access": "read-only",
+          "kind": "mapping",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        }
+      ],
+      "functions": [
+        {
+          "id": "key_test",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "layers",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "模拟 3 层"
+        },
+        {
+          "id": "macro",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "仅功能模型登记（无标量能力）"
+        },
+        {
+          "id": "lighting",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "仅功能模型登记（无标量能力）"
+        },
+        {
+          "id": "polling_rate",
+          "capabilityId": "keyboard.polling_rate",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "device_info",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        }
+      ],
+      "initialValues": {
+        "keyboard.polling_rate": 1000,
+        "keyboard.keymap": "layer0: 65% QMK 布局（模拟）"
+      }
+    },
+    {
+      "profileId": "virtual.via-65",
+      "modelId": "virtual.via-65",
+      "displayName": "虚拟机械键盘 · VIA 65%",
+      "kind": "keyboard",
+      "protocolFamily": "via.raw-hid",
+      "description": "虚拟 VIA 兼容键盘（65%）：通过 VIA Raw HID 子集命令模拟动态键位读取；不对应任何真实产品。",
+      "capabilities": [
+        {
+          "id": "keyboard.keymap",
+          "access": "read-only",
+          "kind": "mapping",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        }
+      ],
+      "functions": [
+        {
+          "id": "key_test",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "layers",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "模拟 4 层"
+        },
+        {
+          "id": "macro",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "lighting",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "device_info",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        }
+      ],
+      "initialValues": {
+        "keyboard.keymap": "VIA layer0: 65% 布局（模拟）"
+      }
+    },
+    {
+      "profileId": "virtual.magnetic-75",
+      "modelId": "virtual.magnetic-75",
+      "displayName": "虚拟磁轴键盘 · 75%",
+      "kind": "keyboard",
+      "protocolFamily": "virtual.hid",
+      "description": "虚拟磁轴键盘（75%）：模拟触发点/快速触发/死区/回报率/键位读取与 SOCD/DKS 只读；不对应任何真实产品。",
+      "capabilities": [
+        {
+          "id": "keyboard.actuation",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "mm",
+          "min": 0.1,
+          "max": 4,
+          "step": 0.1
+        },
+        {
+          "id": "keyboard.rapid_trigger",
+          "access": "read-write",
+          "kind": "boolean",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        },
+        {
+          "id": "keyboard.deadband",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "mm",
+          "min": 0.02,
+          "max": 0.5,
+          "step": 0.02
+        },
+        {
+          "id": "keyboard.polling_rate",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "hz",
+          "options": [
+            1000,
+            2000,
+            4000,
+            8000
+          ]
+        },
+        {
+          "id": "keyboard.keymap",
+          "access": "read-only",
+          "kind": "mapping",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        },
+        {
+          "id": "keyboard.socd",
+          "access": "read-only",
+          "kind": "boolean",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        },
+        {
+          "id": "keyboard.dks",
+          "access": "read-only",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "level",
+          "min": 0,
+          "max": 4,
+          "step": 1
+        }
+      ],
+      "functions": [
+        {
+          "id": "key_test",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "layers",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "lighting",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "polling_rate",
+          "capabilityId": "keyboard.polling_rate",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "actuation",
+          "capabilityId": "keyboard.actuation",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "rapid_trigger",
+          "capabilityId": "keyboard.rapid_trigger",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "release_distance",
+          "capabilityId": "keyboard.rapid_trigger",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "socd",
+          "capabilityId": "keyboard.socd",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "只读模拟"
+        },
+        {
+          "id": "dynamic_keys",
+          "capabilityId": "keyboard.dks",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "只读模拟"
+        },
+        {
+          "id": "analog",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true,
+          "note": "仅功能模型登记"
+        },
+        {
+          "id": "device_info",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        }
+      ],
+      "initialValues": {
+        "keyboard.actuation": 1.5,
+        "keyboard.rapid_trigger": true,
+        "keyboard.deadband": 0.16,
+        "keyboard.polling_rate": 1000,
+        "keyboard.keymap": "layer0: 75% 磁轴布局（模拟）",
+        "keyboard.socd": true,
+        "keyboard.dks": 0
+      }
+    },
+    {
+      "profileId": "virtual.keyboard-wireless",
+      "modelId": "virtual.keyboard-wireless",
+      "displayName": "虚拟无线键盘 · 2.4G",
+      "kind": "keyboard",
+      "protocolFamily": "virtual.hid",
+      "description": "虚拟 2.4G 无线键盘：模拟回报率/键位读取；不对应任何真实产品。",
+      "capabilities": [
+        {
+          "id": "keyboard.polling_rate",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "hz",
+          "options": [
+            125,
+            250,
+            500,
+            1000
+          ]
+        },
+        {
+          "id": "keyboard.keymap",
+          "access": "read-only",
+          "kind": "mapping",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        }
+      ],
+      "functions": [
+        {
+          "id": "key_test",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "layers",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "macro",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "lighting",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "polling_rate",
+          "capabilityId": "keyboard.polling_rate",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "device_info",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        }
+      ],
+      "initialValues": {
+        "keyboard.polling_rate": 1000,
+        "keyboard.keymap": "layer0: 65% 无线布局（模拟）"
+      }
+    },
+    {
+      "profileId": "virtual.mouse-gaming",
+      "modelId": "virtual.mouse-gaming",
+      "displayName": "虚拟游戏鼠标 · 8K",
+      "kind": "mouse",
+      "protocolFamily": "virtual.hid",
+      "description": "虚拟游戏鼠标：模拟 DPI/回报率读写与按键映射只读；不对应任何真实产品。",
+      "capabilities": [
+        {
+          "id": "mouse.dpi",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "dpi",
+          "min": 100,
+          "max": 26000,
+          "step": 100
+        },
+        {
+          "id": "mouse.polling_rate",
+          "access": "read-write",
+          "kind": "numeric",
+          "level": "L2",
+          "read": true,
+          "write": true,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "hz",
+          "options": [
+            125,
+            250,
+            500,
+            1000,
+            2000,
+            4000,
+            8000
+          ]
+        },
+        {
+          "id": "mouse.button_mapping",
+          "access": "read-only",
+          "kind": "mapping",
+          "level": "L2",
+          "read": true,
+          "write": false,
+          "simulatedOnly": true,
+          "evidenceIds": [],
+          "unit": "none"
+        }
+      ],
+      "functions": [
+        {
+          "id": "dpi",
+          "capabilityId": "mouse.dpi",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "polling_rate",
+          "capabilityId": "mouse.polling_rate",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "button_mapping",
+          "capabilityId": "mouse.button_mapping",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "lighting",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "macro",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        },
+        {
+          "id": "device_info",
+          "level": "L2",
+          "available": true,
+          "simulatedOnly": true
+        }
+      ],
+      "initialValues": {
+        "mouse.dpi": 1600,
+        "mouse.polling_rate": 1000,
+        "mouse.button_mapping": "left=primary; right=secondary; side1=back; side2=forward"
+      }
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import { KeyboardPage } from './pages/keyboard'
 import { ProfilesPage } from './pages/profiles'
 import { SettingsPage } from './pages/settings'
 import { DiagnosticsPage } from './pages/diagnostics'
+import { AdapterLabPage } from './pages/adapter-lab'
 import { useHubStore } from './state/hub-store'
 import { useShowcaseItem } from './lib/use-showcase-item'
 import { useDemoMode } from './lib/demo-mode'
@@ -55,7 +56,9 @@ function renderPage(
     case 'settings':
       return <SettingsPage />
     case 'diagnostics':
-      return <DiagnosticsPage />
+      return <DiagnosticsPage onOpenLab={() => onNavigate('adapterLab')} />
+    case 'adapterLab':
+      return <AdapterLabPage />
   }
 }
 

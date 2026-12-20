@@ -75,6 +75,16 @@ import type {
   WriteCapabilityInput,
 } from '../shared/contracts'
 import { parseAtEvent, parseEventPayload } from '../shared/event-parse'
+import type {
+  AdapterCapabilityReadInput,
+  AdapterCapabilityReadResult,
+  AdapterCapabilityWriteInput,
+  AdapterCapabilityWriteResult,
+  AdapterPlatformSnapshot,
+  CatalogUpdateInput,
+  CatalogUpdateStatus,
+  VirtualAction,
+} from '../shared/adapter-platform'
 
 // preload 隔离世界禁用 new Function（CSP）；zod 4 的 JIT 会在 safeParse 时抛 EvalError 并吞掉事件。
 // 根因修复在 shared/contracts.ts（在创建任何 schema 之前设置 jitless，因为 zod 在 schema 创建时
@@ -297,6 +307,19 @@ const deviceAPI = {
     getScenario: (): Promise<MockScenario> => ipcRenderer.invoke(IpcChannel.mockGetScenario) as Promise<MockScenario>,
     setDeviceConnected: (deviceKey: string, connected: boolean): Promise<void> =>
       ipcRenderer.invoke(IpcChannel.mockSetConnected, { deviceKey, connected }) as Promise<void>,
+  },
+  adapterPlatform: {
+    /** 统一设备快照：真实设备 + 虚拟设备 + 目录/适配器/通信日志（虚拟数据仅内存态）。 */
+    snapshot: (): Promise<AdapterPlatformSnapshot> =>
+      ipcRenderer.invoke(IpcChannel.adapterPlatformSnapshot) as Promise<AdapterPlatformSnapshot>,
+    read: (input: AdapterCapabilityReadInput): Promise<AdapterCapabilityReadResult> =>
+      ipcRenderer.invoke(IpcChannel.adapterPlatformRead, input) as Promise<AdapterCapabilityReadResult>,
+    write: (input: AdapterCapabilityWriteInput): Promise<AdapterCapabilityWriteResult> =>
+      ipcRenderer.invoke(IpcChannel.adapterPlatformWrite, input) as Promise<AdapterCapabilityWriteResult>,
+    virtual: (input: VirtualAction): Promise<AdapterPlatformSnapshot> =>
+      ipcRenderer.invoke(IpcChannel.adapterPlatformVirtual, input) as Promise<AdapterPlatformSnapshot>,
+    catalogUpdate: (input: CatalogUpdateInput): Promise<CatalogUpdateStatus> =>
+      ipcRenderer.invoke(IpcChannel.adapterPlatformCatalogUpdate, input) as Promise<CatalogUpdateStatus>,
   },
   window: {
     minimize: (): Promise<void> =>

@@ -15,6 +15,11 @@ const isCapture = params.get('capture') === '1'
 if (isCapture) document.documentElement.classList.add('capture')
 const themeParam = params.get('theme')
 const forcedTheme = themeParam === 'light' || themeParam === 'dark' ? (themeParam as ThemeMode) : undefined
+// 强制主题（截图/深链）在首帧渲染前就同步到根元素，避免首屏先按存储主题绘制再切换造成截图混合帧
+if (forcedTheme) {
+  document.documentElement.classList.toggle('dark', forcedTheme === 'dark')
+  document.documentElement.style.colorScheme = forcedTheme
+}
 
 /**
  * 根组件：语言来自应用设置（settings.language，未就绪/失败时回退 zh-Hans）；

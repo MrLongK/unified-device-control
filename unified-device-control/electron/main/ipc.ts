@@ -100,6 +100,20 @@ import type { HubShowcaseService } from './hub/showcase'
 import type { ResourceHubService } from './resources/hub'
 import { HUB_ENTRIES } from './hub/registry'
 import { buildHidDiagnosticsSnapshot } from './diagnostics'
+import {
+  adapterCapabilityReadInputSchema,
+  adapterCapabilityReadResultSchema,
+  adapterCapabilityWriteInputSchema,
+  adapterCapabilityWriteResultSchema,
+  adapterPlatformSnapshotSchema,
+  catalogUpdateInputSchema,
+  catalogUpdateStatusSchema,
+  virtualActionSchema,
+} from '../shared/adapter-platform'
+import type { AdapterPlatformService } from './adapter-platform/unified-service'
+import type { CatalogReleaseService } from './adapter-platform/catalog-release'
+import type { VirtualDeviceProvider } from './adapter-platform/virtual/provider'
+import { applyVirtualAction } from './adapter-platform/virtual-actions'
 
 export interface IpcDependencies {
   service: CapabilityService
@@ -112,6 +126,12 @@ export interface IpcDependencies {
   catalog: CatalogService
   settings: AppSettingsStore
   resourceHub: ResourceHubService
+  /** 跨品牌适配平台（真实+虚拟统一服务 + 虚拟 Provider + 签名目录更新）；缺省时不注册新通道（旧测试/旧 smoke 兼容）。 */
+  adapterPlatform?: {
+    service: AdapterPlatformService
+    catalogRelease: CatalogReleaseService
+    virtual: VirtualDeviceProvider
+  }
   /** 同步开机自启动登录项；返回失败原因由设置写入返回给界面（CLI/自检模式不提供） */
   applyAutoStart?: (enabled: boolean) => { ok: boolean; error?: string }
   /** 手动应用配置成功后通知自动切换：当前前台不变期间保持手动配置（CLI/自检模式不提供） */
@@ -689,4 +709,43 @@ export function registerIpcHandlers(dependencies: IpcDependencies): void {
     const input = adapterApplyInputSchema.parse(raw)
     return adapterApplyResultSchema.parse(await dependencies.resourceHub.applyAdapterUpdate(input))
   })
+
+  /* ---------------- 跨品牌适配平台（新增旁路；不影响旧通道） ---------------- */
+  if (dependencies.adapterPlatform) {
+    const platform = dependencies.adapterPlatform
+    const snapshot = async () => {
+      const [base, catalogUpdate] = await Promise.all([platform.service.snapshot(), platform.catalogRelease.status()])
+      return adapterPlatformSnapshotSchema.parse({ ...base, catalogUpdate })
+    }
+    ipcMain.handle(IpcChannel.adapterPlatformSnapshot, async () => snapshot())
+
+    ipcMain.handle(IpcChannel.adapterPlatformRead, async (_event, raw: unknown) => {
+      const input = adapterCapabilityReadInputSchema.parse(raw)
+      return adapterCapabilityReadResultSchema.parse(await platform.service.read(input))
+    })
+
+    ipcMain.handle(IpcChannel.adapterPlatformWrite, async (_event, raw: unknown) => {
+      const input = adapterCapabilityWriteInputSchema.parse(raw)
+      return adapterCapabilityWriteResultSchema.parse(await platform.service.write(input))
+    })
+
+    ipcMain.handle(IpcChannel.adapterPlatformVirtual, async (_event, raw: unknown) => {
+      const action = virtualActionSchema.parse(raw)
+      applyVirtualAction(platform.virtual, action)
+      return snapshot()
+    })
+
+    ipcMain.handle(IpcChannel.adapterPlatformCatalogUpdate, async (_event, raw: unknown) => {
+      const input = catalogUpdateInputSchema.parse(raw)
+      const status =
+        input.action === 'check'
+          ? await platform.catalogRelease.check()
+          : input.action === 'apply'
+            ? await platform.catalogRelease.apply()
+            : input.action === 'rollback'
+              ? await platform.catalogRelease.rollback()
+              : await platform.catalogRelease.status()
+      return catalogUpdateStatusSchema.parse(status)
+    })
+  }
 }

@@ -1,0 +1,1115 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "1.0.0",
+  "generatedAt": "2026-12-20T13:30:00Z",
+  "brands": [
+    {
+      "id": "atk",
+      "name": "ATK",
+      "officialUrl": "https://hub.atk.pro/",
+      "note": "ATK 官方 Hub 入口（hub.atk.pro）已实测可加载；品牌与 3 个型号的识别/证据见 docs/S7-HUB-VERIFY.md 与 docs/COMPATIBILITY.md",
+      "sources": [
+        {
+          "id": "brand-atk-hub",
+          "grade": "A",
+          "method": "E1",
+          "title": "ATK HUB 官方入口（3.2.37 实测加载）",
+          "url": "https://hub.atk.pro/",
+          "retrievedAt": "2026-12-19T04:10:59Z"
+        }
+      ]
+    },
+    {
+      "id": "qmk",
+      "name": "QMK",
+      "officialUrl": "https://docs.qmk.fm/",
+      "note": "开源键盘固件生态；本目录仅登记协议参考型号（qmk.generic-keyboard），不代表任何具体在售产品，不虚构 VID/PID",
+      "sources": [
+        {
+          "id": "brand-qmk-docs",
+          "grade": "B",
+          "method": "E1",
+          "title": "QMK 官方文档（Raw HID）",
+          "url": "https://docs.qmk.fm/features/rawhid",
+          "retrievedAt": "2026-12-20",
+          "note": "公开文档来源引用；本轮在线拉取未完成（web_fetch 超时），协议常量以公开文档/源码通行事实为准，待复核"
+        }
+      ]
+    },
+    {
+      "id": "via",
+      "name": "VIA",
+      "officialUrl": "https://www.caniusevia.com/",
+      "note": "VIA 兼容键盘配置协议生态；仅登记协议参考型号（via.generic-keyboard），不代表具体产品",
+      "sources": [
+        {
+          "id": "brand-via-site",
+          "grade": "B",
+          "method": "E1",
+          "title": "VIA 官方站点",
+          "url": "https://www.caniusevia.com/",
+          "retrievedAt": "2026-12-20",
+          "note": "公开站点引用；命令 ID 参考公开 the-via/app 源码；本轮未在线完整复核"
+        },
+        {
+          "id": "brand-via-src",
+          "grade": "B",
+          "method": "E1",
+          "title": "the-via/app 公开源码（HID message types）",
+          "url": "https://github.com/the-via/app",
+          "retrievedAt": "2026-12-20",
+          "note": "公开源码引用；本轮 raw 拉取 404/路径变更，未直接引用具体文件内容"
+        }
+      ]
+    },
+    {
+      "id": "generic-hid",
+      "name": "Generic HID（USB HID 标准）",
+      "officialUrl": "https://www.usb.org/hid",
+      "note": "USB HID 标准设备（无品牌专用协议）：仅识别/信息只读，不假设改键/宏/灯光",
+      "sources": [
+        {
+          "id": "brand-usb-hid",
+          "grade": "B",
+          "method": "E1",
+          "title": "USB-IF HID 官方页面 / HID Usage Tables",
+          "url": "https://www.usb.org/hid",
+          "retrievedAt": "2026-12-20"
+        }
+      ]
+    }
+  ],
+  "protocols": [
+    {
+      "id": "atk.rs7-hid",
+      "name": "ATK RS7 HID 协议",
+      "description": "ATK RS7 RGB 有线键盘 32 字节 HID 报告协议（回报率 GET/SET、磁轴 travel/RT/deadband、改键 0x05 等子集）；由本产品真机 E3/E4 验证部分能力。",
+      "transport": "vendor-hid",
+      "reportSizeBytes": 32,
+      "usagePage": 65376,
+      "usage": 97,
+      "supportedModels": [
+        "atk.aero-rs7-rgb"
+      ],
+      "firmwareCompatibility": "仅 2026-12-19 样机（固件版本未读取）；其他固件/硬件修订未确认",
+      "knownLimits": [
+        "仅 RS7 已验证；32B 报告与 GET/SET 子集，非完整协议",
+        "灯光仅只读原始值（E3），不开放写入",
+        "SOCD/DKS 只读或未开放写入；断电持久化（onboard_saved）未验证",
+        "改键/磁轴通过既有专用控制器与 E4 门禁，统一平台标量 API 仅暴露回报率读写"
+      ],
+      "evidenceGrade": "A",
+      "verificationLevel": "L3",
+      "sources": [
+        {
+          "id": "proto-rs7-hub",
+          "grade": "A",
+          "method": "E1",
+          "title": "ATK HUB 3.2.37 公开过滤/资源证据与 S7 探测",
+          "url": "https://hub.atk.pro/",
+          "retrievedAt": "2026-12-19T04:10:59Z"
+        },
+        {
+          "id": "proto-rs7-evidence",
+          "grade": "A",
+          "method": "E4",
+          "title": "RS7 协议证据（docs/s6-evidence/*, docs/KEYBOARD-CONTROL.md；E1–E4）",
+          "note": "本地证据：静态解包+抓包+真机只读+受控写入恢复（E4）"
+        }
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "id": "atk.compx-hid",
+      "name": "ATK COMPX 鼠标协议",
+      "description": "ATK 烈空 Z1（经 ATK Mouse 8K Dongle 接收器）COMPX 帧协议：16 字节帧/校验和、配置块读写、回报率档位映射；协议实现与测试向量已建立，真实设备 E3/E4 未完成。",
+      "transport": "vendor-hid",
+      "reportSizeBytes": 16,
+      "usagePage": 65282,
+      "usage": 2,
+      "supportedModels": [
+        "atk.mouse-liekong-z1"
+      ],
+      "firmwareCompatibility": "协议来自公开客户端静态分析与抓包（B 级）；未在真实设备上完成本产品发起的 E3/E4",
+      "knownLimits": [
+        "真实鼠标回报率读写未验证，统一平台不开放（level L2、read/write=false）",
+        "仅 0x101B 接收器（usagePage 0xFF02/usage 2）；0xFF04 为仅 Feature 集合，选错会失败",
+        "鼠标其他功能（DPI/按键映射/灯光）未研究/未验证"
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L2",
+      "sources": [
+        {
+          "id": "proto-compx-static",
+          "grade": "B",
+          "method": "E1",
+          "title": "ATK HUB 公开客户端静态分析/pcap 证据（docs/COMPATIBILITY.md、docs/s6-evidence）",
+          "note": "本地研究资产归档于 ../tools/atk-research 与 ../tools/atk-verify；不入公开库"
+        },
+        {
+          "id": "proto-compx-hub",
+          "grade": "A",
+          "method": "E1",
+          "title": "ATK HUB 3.2.37 接收器登记与 S7 探测",
+          "url": "https://hub.atk.pro/",
+          "retrievedAt": "2026-12-19T04:10:59Z"
+        }
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "id": "qmk.raw-hid",
+      "name": "QMK Raw HID",
+      "description": "QMK 固件 Raw HID 通用接口：Usage Page 0xFF60 / Usage 0x61，32 字节报告；键位/参数由固件自定义，不假设所有 QMK 键盘支持改键/宏/灯光。",
+      "transport": "raw-hid",
+      "reportSizeBytes": 32,
+      "usagePage": 65376,
+      "usage": 97,
+      "supportedModels": [
+        "qmk.generic-keyboard",
+        "virtual.qmk-65"
+      ],
+      "firmwareCompatibility": "需固件启用 RAW_ENABLE（QMK Raw HID）；具体能力由固件/键盘定义，通用适配器仅实现协议探测与虚拟/模拟验证",
+      "knownLimits": [
+        "无真实 QMK 设备验证：真机 read/write 不开放（level L2）；仅虚拟 QMK 设备可模拟",
+        "不假设所有 QMK 键盘支持改键/宏/灯光；不自动执行固件命令"
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L2",
+      "sources": [
+        {
+          "id": "proto-qmk-docs",
+          "grade": "B",
+          "method": "E1",
+          "title": "QMK 官方文档 Raw HID（默认 Usage Page 0xFF60 / Usage 0x61）",
+          "url": "https://docs.qmk.fm/features/rawhid",
+          "retrievedAt": "2026-12-20",
+          "note": "公开文档来源；本轮在线拉取超时，待复核"
+        }
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "id": "via.raw-hid",
+      "name": "VIA Raw HID",
+      "description": "VIA 兼容固件配置协议（构建于 Raw HID，Usage Page 0xFF60 / Usage 0x61，32 字节报告）：本适配器实现协议版本/键盘信息/动态键位读取子集，用于虚拟协议模拟与未来真机扩展。",
+      "transport": "raw-hid",
+      "reportSizeBytes": 32,
+      "usagePage": 65376,
+      "usage": 97,
+      "supportedModels": [
+        "via.generic-keyboard",
+        "virtual.via-65"
+      ],
+      "firmwareCompatibility": "VIA 兼容固件（协议版本 0x0009 等）；不同固件的动态键位布局/自定义值不同；未在真实设备验证",
+      "knownLimits": [
+        "无真实 VIA 设备验证：真机 read/write 不开放（level L2）",
+        "仅实现子集命令（0x01 协议版本、0x02 键盘信息、0x03/0x04 动态键位 get/set 等）；未实现宏/灯光/自定义值完整命令集"
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L2",
+      "sources": [
+        {
+          "id": "proto-via-site",
+          "grade": "B",
+          "method": "E1",
+          "title": "VIA 官方站点与 the-via/app 公开源码（HID message types）",
+          "url": "https://www.caniusevia.com/",
+          "retrievedAt": "2026-12-20",
+          "note": "公开来源引用；本轮未在线完整复核命令表"
+        }
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "id": "generic.hid",
+      "name": "Generic HID（USB HID 标准）",
+      "description": "标准 USB HID 键盘/鼠标：仅使用标准接口信息做识别与只读展示，不假设任何厂商私有改键/宏/灯光协议。",
+      "transport": "generic-hid",
+      "supportedModels": [
+        "generic.hid-keyboard",
+        "generic.hid-mouse",
+        "atk.horizon"
+      ],
+      "firmwareCompatibility": "任意标准 USB HID 键盘/鼠标（不依赖固件特性）",
+      "knownLimits": [
+        "仅识别/信息只读；不解析 Report Descriptor，不开放任何配置写入",
+        "未识别/未登记 HID 设备回退到此适配器（0 能力）"
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L1",
+      "sources": [
+        {
+          "id": "proto-usb-hid",
+          "grade": "B",
+          "method": "E1",
+          "title": "USB-IF HID 规范 / HID Usage Tables",
+          "url": "https://www.usb.org/hid",
+          "retrievedAt": "2026-12-20"
+        }
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "id": "virtual.hid",
+      "name": "Virtual HID 模拟协议（仅测试）",
+      "description": "KM Hub 虚拟设备测试协议（内存传输，非真实协议）：用于磁轴键盘/无线键盘/游戏鼠标的模拟读写与故障注入；不对应任何真实硬件，模拟结果不计入真机验证。",
+      "transport": "virtual",
+      "reportSizeBytes": 32,
+      "supportedModels": [
+        "virtual.magnetic-75",
+        "virtual.keyboard-wireless",
+        "virtual.mouse-gaming"
+      ],
+      "firmwareCompatibility": "仅 KM Hub 虚拟设备（无真实固件）",
+      "knownLimits": [
+        "模拟成功仅表示虚拟回读一致，绝不允许记为 L3/真机验证",
+        "不打开任何 HID 接口、不写真实设备"
+      ],
+      "evidenceGrade": "C",
+      "verificationLevel": "L2",
+      "sources": [
+        {
+          "id": "proto-virtual-def",
+          "grade": "C",
+          "method": "E0",
+          "title": "KM Hub 虚拟测试协议定义（内部测试档案，非真实产品资料）",
+          "note": "由本项目定义，仅用于协议模拟/故障注入/自动化测试"
+        }
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    }
+  ],
+  "models": [
+    {
+      "schemaVersion": 1,
+      "modelId": "atk.aero-rs7-rgb",
+      "brandId": "atk",
+      "brand": "ATK",
+      "displayName": "ATK RS7 RGB",
+      "kind": "keyboard",
+      "usb": {
+        "vendorId": 14139,
+        "productIds": [
+          4164
+        ],
+        "productNameIncludes": [
+          "atk rs7 rgb"
+        ],
+        "interfaces": [
+          {
+            "usagePage": 65376,
+            "usage": 97,
+            "role": "raw-hid"
+          },
+          {
+            "usagePage": 12,
+            "usage": 1,
+            "role": "unknown"
+          },
+          {
+            "usagePage": 1,
+            "usage": 6,
+            "role": "keyboard"
+          }
+        ]
+      },
+      "connectionModes": [
+        "USB 有线"
+      ],
+      "protocolFamily": "atk.rs7-hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "固件版本未读取（S0/S4 仅 HID 枚举）；兼容固件范围未确认",
+        "evidenceIds": [
+          "rs7-evidence"
+        ]
+      },
+      "capabilities": [
+        {
+          "id": "keyboard.polling_rate",
+          "access": "read-write",
+          "kind": "numeric",
+          "unit": "hz",
+          "options": [
+            1000,
+            2000,
+            4000,
+            8000
+          ],
+          "level": "L3",
+          "read": true,
+          "write": true,
+          "evidenceIds": [
+            "rs7-evidence"
+          ],
+          "note": "四档均经真机 E3/E4（写→回读→恢复）验证"
+        },
+        {
+          "id": "keyboard.keymap",
+          "access": "read-write",
+          "kind": "mapping",
+          "unit": "none",
+          "level": "L3",
+          "read": true,
+          "write": true,
+          "unifiedScalar": false,
+          "evidenceIds": [
+            "rs7-evidence"
+          ],
+          "note": "4 层 × 6×16；经既有改键页/专用 IPC 与 E4 门禁；统一平台标量 API 不承载矩阵写入"
+        },
+        {
+          "id": "keyboard.actuation",
+          "access": "read-write",
+          "kind": "numeric",
+          "unit": "mm",
+          "min": 0.1,
+          "max": 3.4,
+          "step": 0.02,
+          "level": "L3",
+          "read": true,
+          "write": true,
+          "unifiedScalar": false,
+          "evidenceIds": [
+            "rs7-evidence"
+          ],
+          "note": "磁轴 travel（全局/单键），E4 写后恢复通过"
+        },
+        {
+          "id": "keyboard.rapid_trigger",
+          "access": "read-write",
+          "kind": "boolean",
+          "unit": "none",
+          "level": "L3",
+          "read": true,
+          "write": true,
+          "unifiedScalar": false,
+          "evidenceIds": [
+            "rs7-evidence"
+          ],
+          "note": "RT 开关与按下/抬起灵敏度，E4 写后恢复通过"
+        },
+        {
+          "id": "keyboard.deadband",
+          "access": "read-write",
+          "kind": "numeric",
+          "unit": "mm",
+          "min": 0.02,
+          "max": 0.5,
+          "step": 0.02,
+          "level": "L3",
+          "read": true,
+          "write": true,
+          "unifiedScalar": false,
+          "evidenceIds": [
+            "rs7-evidence"
+          ],
+          "note": "全局 deadband top/bottom，E4 写后恢复通过"
+        },
+        {
+          "id": "keyboard.socd",
+          "access": "read-only",
+          "kind": "boolean",
+          "unit": "none",
+          "level": "L2",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "rs7-evidence"
+          ],
+          "note": "仅磁轴页只读槽展示（E3 核对 3 槽）；统一标量 API 不开放读写"
+        },
+        {
+          "id": "keyboard.dks",
+          "access": "read-only",
+          "kind": "numeric",
+          "unit": "level",
+          "level": "L1",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "rs7-research"
+          ],
+          "note": "DKS 仅登记研究，未验证/未开放"
+        }
+      ],
+      "functions": [
+        {
+          "id": "key_test",
+          "level": "L1",
+          "available": false,
+          "note": "当前产品未提供按键测试页"
+        },
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L3",
+          "available": true
+        },
+        {
+          "id": "macro",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "layers",
+          "capabilityId": "keyboard.keymap",
+          "level": "L3",
+          "available": true,
+          "note": "层 1–4（6×16、5 空位）"
+        },
+        {
+          "id": "lighting",
+          "level": "L3",
+          "available": true,
+          "note": "仅只读原始值（E3 真机读取 effect/speed/RGB/brightness）；不开放写，不进入统一标量能力"
+        },
+        {
+          "id": "polling_rate",
+          "capabilityId": "keyboard.polling_rate",
+          "level": "L3",
+          "available": true
+        },
+        {
+          "id": "actuation",
+          "capabilityId": "keyboard.actuation",
+          "level": "L3",
+          "available": true
+        },
+        {
+          "id": "rapid_trigger",
+          "capabilityId": "keyboard.rapid_trigger",
+          "level": "L3",
+          "available": true
+        },
+        {
+          "id": "release_distance",
+          "capabilityId": "keyboard.rapid_trigger",
+          "level": "L3",
+          "available": true,
+          "note": "RT 按下/抬起灵敏度"
+        },
+        {
+          "id": "socd",
+          "capabilityId": "keyboard.socd",
+          "level": "L2",
+          "available": true,
+          "note": "只读槽展示（E3）；不开放写"
+        },
+        {
+          "id": "dynamic_keys",
+          "capabilityId": "keyboard.dks",
+          "level": "L1",
+          "available": false,
+          "note": "DKS 仅登记，未验证"
+        },
+        {
+          "id": "analog",
+          "level": "L0",
+          "available": false,
+          "note": "模拟输入未研究"
+        },
+        {
+          "id": "device_info",
+          "level": "L3",
+          "available": true
+        }
+      ],
+      "officialHubId": "atk-hub",
+      "sources": [
+        {
+          "id": "rs7-hub",
+          "grade": "A",
+          "method": "E1",
+          "title": "ATK HUB 3.2.37 公开过滤器与设备识别证据（docs/S7-HUB-VERIFY.md）",
+          "url": "https://hub.atk.pro/",
+          "retrievedAt": "2026-12-19T04:10:59Z"
+        },
+        {
+          "id": "rs7-evidence",
+          "grade": "A",
+          "method": "E4",
+          "title": "RS7 协议/功能证据（docs/s6-evidence、docs/KEYBOARD-CONTROL.md、HARDWARE-TEST-LOG.md；E1–E4）",
+          "note": "真机 E3 只读 + E4 写入回读恢复；回报率/改键/磁轴 travel/RT/deadband；用户样机确认 2026-12-16"
+        },
+        {
+          "id": "rs7-research",
+          "grade": "B",
+          "method": "E1",
+          "title": "ATK HUB 公开客户端静态分析（SOCD/DKS 等高级动作研究）",
+          "note": "本地研究资产；SOCD/DKS 仅登记未开放写入"
+        }
+      ],
+      "evidenceGrade": "A",
+      "verificationLevel": "L3",
+      "notes": [
+        "固件版本未读取；其他固件兼容性未确认",
+        "断电持久化（onboard_saved）未验证；重连恢复仅 HID 重开保持",
+        "灯光原始值只读；SOCD/DKS/MT/TGL/RS/OKS/AKS 写入未开放"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "schemaVersion": 1,
+      "modelId": "atk.mouse-liekong-z1",
+      "brandId": "atk",
+      "brand": "ATK",
+      "displayName": "ATK 烈空 Z1（经 8K 无线接收器）",
+      "kind": "mouse",
+      "usb": {
+        "vendorId": 14139,
+        "productIds": [
+          4123
+        ],
+        "productNameIncludes": [
+          "atk mouse 8k dongle"
+        ],
+        "minInterfaces": 4,
+        "interfaces": [
+          {
+            "usagePage": 65282,
+            "usage": 2,
+            "role": "vendor"
+          },
+          {
+            "usagePage": 65284,
+            "usage": 2,
+            "role": "control"
+          }
+        ]
+      },
+      "connectionModes": [
+        "2.4G 无线（经 8K 接收器）"
+      ],
+      "protocolFamily": "atk.compx-hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "固件/接收器版本读取接口已实现但未完成真机验证",
+        "evidenceIds": [
+          "z1-research"
+        ]
+      },
+      "capabilities": [
+        {
+          "id": "mouse.polling_rate",
+          "access": "read-write",
+          "kind": "numeric",
+          "unit": "hz",
+          "options": [
+            125,
+            250,
+            500,
+            1000,
+            2000,
+            4000,
+            8000
+          ],
+          "level": "L2",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "z1-research"
+          ],
+          "note": "协议实现+测试向量/虚拟模拟；真实设备 E3/E4 未完成 → 统一平台不开放读写"
+        },
+        {
+          "id": "mouse.button_mapping",
+          "access": "read-only",
+          "kind": "mapping",
+          "unit": "none",
+          "level": "L1",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "z1-research"
+          ],
+          "note": "仅资料/未验证"
+        },
+        {
+          "id": "mouse.dpi",
+          "access": "read-only",
+          "kind": "numeric",
+          "unit": "dpi",
+          "level": "L0",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "z1-hub"
+          ],
+          "note": "未研究/未验证"
+        }
+      ],
+      "functions": [
+        {
+          "id": "polling_rate",
+          "capabilityId": "mouse.polling_rate",
+          "level": "L2",
+          "available": false,
+          "note": "真实鼠标未完成 E3/E4；仅虚拟鼠标可模拟"
+        },
+        {
+          "id": "button_mapping",
+          "capabilityId": "mouse.button_mapping",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "dpi",
+          "capabilityId": "mouse.dpi",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "lighting",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "macro",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "device_info",
+          "level": "L1",
+          "available": true,
+          "note": "本机 HID 枚举/型号识别可见；真实控制未验证"
+        }
+      ],
+      "officialHubId": "atk-hub",
+      "sources": [
+        {
+          "id": "z1-hub",
+          "grade": "A",
+          "method": "E1",
+          "title": "ATK HUB 3.2.37 接收器过滤器登记与 S7 探测（docs/S7-HUB-VERIFY.md）",
+          "url": "https://hub.atk.pro/",
+          "retrievedAt": "2026-12-19T04:10:59Z",
+          "note": "官方页面未展示烈空 Z1 卡片；型号名来自用户确认（2026-12-16）"
+        },
+        {
+          "id": "z1-research",
+          "grade": "B",
+          "method": "E1",
+          "title": "COMPX 鼠标协议公开客户端静态分析/抓包与测试向量（docs/COMPATIBILITY.md、tools/atk-research、tests/compx-mouse-protocol.test.ts）",
+          "note": "协议已实现；真实设备 E3/E4 未完成"
+        }
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L2",
+      "notes": [
+        "真实鼠标回报率/DPI/按键映射均未完成本产品真机验证，统一平台一律不开放真实读写",
+        "型号名称为用户确认；官方 Hub 页面未出现该型号卡片"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "schemaVersion": 1,
+      "modelId": "atk.horizon",
+      "brandId": "atk",
+      "brand": "ATK",
+      "displayName": "ATK Horizon",
+      "kind": "other",
+      "usb": {
+        "vendorId": 14139,
+        "productIds": [
+          4620
+        ],
+        "productNameIncludes": [
+          "atk horizon"
+        ],
+        "interfaces": [
+          {
+            "usagePage": 12,
+            "usage": 1,
+            "role": "unknown"
+          }
+        ]
+      },
+      "connectionModes": [
+        "待确认（官方前端登记 wired1K）"
+      ],
+      "protocolFamily": "generic.hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "固件版本未知",
+        "evidenceIds": [
+          "horizon-hub"
+        ]
+      },
+      "capabilities": [],
+      "functions": [
+        {
+          "id": "device_info",
+          "level": "L1",
+          "available": true,
+          "note": "仅识别/只读展示"
+        }
+      ],
+      "officialHubId": "atk-hub",
+      "sources": [
+        {
+          "id": "horizon-hub",
+          "grade": "A",
+          "method": "E1",
+          "title": "ATK HUB 官方前端登记（HEADSET/sound-mai-headset）与 S7 探测",
+          "url": "https://hub.atk.pro/",
+          "retrievedAt": "2026-12-19T04:10:59Z"
+        }
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L1",
+      "notes": [
+        "官方前端归类为 HEADSET，不属于键鼠控制能力；不进入首页/统一键鼠设备列表（仅设备库/诊断只读）"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "schemaVersion": 1,
+      "modelId": "qmk.generic-keyboard",
+      "brandId": "qmk",
+      "brand": "QMK",
+      "displayName": "QMK Raw HID 通用键盘（协议参考）",
+      "kind": "keyboard",
+      "usb": {
+        "interfaces": [
+          {
+            "usagePage": 65376,
+            "usage": 97,
+            "role": "raw-hid"
+          }
+        ]
+      },
+      "connectionModes": [
+        "USB HID"
+      ],
+      "protocolFamily": "qmk.raw-hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "QMK 固件版本因键盘而异；未读取",
+        "evidenceIds": [
+          "qmk-docs"
+        ]
+      },
+      "capabilities": [
+        {
+          "id": "keyboard.keymap",
+          "access": "read-write",
+          "kind": "mapping",
+          "unit": "none",
+          "level": "L2",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "qmk-docs"
+          ],
+          "note": "协议子集已实现+虚拟 QMK 设备协议测试通过；真实 QMK 设备未验证 → 真实不开放"
+        }
+      ],
+      "functions": [
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": false,
+          "note": "仅虚拟 QMK 设备可模拟；真实未验证"
+        },
+        {
+          "id": "layers",
+          "level": "L2",
+          "available": false
+        },
+        {
+          "id": "macro",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "lighting",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "key_test",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "device_info",
+          "level": "L1",
+          "available": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "qmk-docs",
+          "grade": "B",
+          "method": "E1",
+          "title": "QMK 官方文档 Raw HID（0xFF60/0x61、32 字节报告）",
+          "url": "https://docs.qmk.fm/features/rawhid",
+          "retrievedAt": "2026-12-20",
+          "note": "公开文档来源引用；本轮在线拉取未完成，待复核"
+        }
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L2",
+      "notes": [
+        "协议参考型号：不限定具体 VID/PID（未知硬件身份标 D 级），不代表任何具体产品",
+        "本产品无真实 QMK 硬件验证；真实设备读写不开放"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "schemaVersion": 1,
+      "modelId": "via.generic-keyboard",
+      "brandId": "via",
+      "brand": "VIA",
+      "displayName": "VIA 兼容键盘（协议参考）",
+      "kind": "keyboard",
+      "usb": {
+        "interfaces": [
+          {
+            "usagePage": 65376,
+            "usage": 97,
+            "role": "raw-hid"
+          }
+        ]
+      },
+      "connectionModes": [
+        "USB HID"
+      ],
+      "protocolFamily": "via.raw-hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "VIA 协议版本/固件因键盘而异；未读取",
+        "evidenceIds": [
+          "via-site"
+        ]
+      },
+      "capabilities": [
+        {
+          "id": "keyboard.keymap",
+          "access": "read-write",
+          "kind": "mapping",
+          "unit": "none",
+          "level": "L2",
+          "read": false,
+          "write": false,
+          "evidenceIds": [
+            "via-site"
+          ],
+          "note": "VIA 动态键位子集已实现+虚拟 VIA 设备协议测试通过；真实设备未验证 → 不开放"
+        }
+      ],
+      "functions": [
+        {
+          "id": "keymap",
+          "capabilityId": "keyboard.keymap",
+          "level": "L2",
+          "available": false,
+          "note": "仅虚拟 VIA 设备可模拟；真实未验证"
+        },
+        {
+          "id": "layers",
+          "level": "L2",
+          "available": false
+        },
+        {
+          "id": "macro",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "lighting",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "key_test",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "device_info",
+          "level": "L1",
+          "available": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "via-site",
+          "grade": "B",
+          "method": "E1",
+          "title": "VIA 官方站点 / the-via/app 公开源码（HID message types）",
+          "url": "https://www.caniusevia.com/",
+          "retrievedAt": "2026-12-20",
+          "note": "公开来源引用；本轮未在线完整复核命令表"
+        }
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L2",
+      "notes": [
+        "协议参考型号：不限定具体 VID/PID（未知硬件身份标 D 级），不代表任何具体产品",
+        "仅实现子集命令；真实 VIA 设备读写不开放"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "schemaVersion": 1,
+      "modelId": "generic.hid-keyboard",
+      "brandId": "generic-hid",
+      "brand": "Generic HID",
+      "displayName": "标准 HID 键盘（通用回退）",
+      "kind": "keyboard",
+      "usb": {
+        "interfaces": [
+          {
+            "usagePage": 1,
+            "usage": 6,
+            "role": "keyboard"
+          }
+        ]
+      },
+      "connectionModes": [
+        "USB HID"
+      ],
+      "protocolFamily": "generic.hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "标准 HID 不暴露固件信息",
+        "evidenceIds": [
+          "usb-hid"
+        ]
+      },
+      "capabilities": [],
+      "functions": [
+        {
+          "id": "key_test",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "keymap",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "macro",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "lighting",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "polling_rate",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "device_info",
+          "level": "L1",
+          "available": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "usb-hid",
+          "grade": "B",
+          "method": "E1",
+          "title": "USB-IF HID Usage Tables（Generic Desktop / Keyboard Usage Page 0x01 / Usage 0x06）",
+          "url": "https://www.usb.org/hid",
+          "retrievedAt": "2026-12-20"
+        }
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L1",
+      "notes": [
+        "仅识别/只读；不假设改键/宏/灯光；未登记 HID 键盘回退到此适配器"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    },
+    {
+      "schemaVersion": 1,
+      "modelId": "generic.hid-mouse",
+      "brandId": "generic-hid",
+      "brand": "Generic HID",
+      "displayName": "标准 HID 鼠标（通用回退）",
+      "kind": "mouse",
+      "usb": {
+        "interfaces": [
+          {
+            "usagePage": 1,
+            "usage": 2,
+            "role": "mouse"
+          }
+        ]
+      },
+      "connectionModes": [
+        "USB HID"
+      ],
+      "protocolFamily": "generic.hid",
+      "hardwareRevisions": [],
+      "firmwareSupport": {
+        "known": false,
+        "note": "标准 HID 不暴露固件信息",
+        "evidenceIds": [
+          "usb-hid"
+        ]
+      },
+      "capabilities": [],
+      "functions": [
+        {
+          "id": "dpi",
+          "level": "L0",
+          "available": false
+        },
+        {
+          "id": "polling_rate",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "button_mapping",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "lighting",
+          "level": "L1",
+          "available": false
+        },
+        {
+          "id": "device_info",
+          "level": "L1",
+          "available": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "usb-hid",
+          "grade": "B",
+          "method": "E1",
+          "title": "USB-IF HID Usage Tables（Generic Desktop / Mouse Usage Page 0x01 / Usage 0x02）",
+          "url": "https://www.usb.org/hid",
+          "retrievedAt": "2026-12-20"
+        }
+      ],
+      "evidenceGrade": "B",
+      "verificationLevel": "L1",
+      "notes": [
+        "仅识别/只读；不假设 DPI/回报率/按键映射；未登记 HID 鼠标回退到此适配器"
+      ],
+      "updatedAt": "2026-12-20T13:30:00Z"
+    }
+  ]
+}

@@ -19,7 +19,7 @@ const SCENARIOS: { id: MockScenario; labelKey: MessageKey; hintKey: MessageKey }
   { id: 'timeout', labelKey: 'diag.scenario.timeout', hintKey: 'diag.scenario.timeoutHint' },
 ]
 
-export function DiagnosticsPage(): React.JSX.Element {
+export function DiagnosticsPage({ onOpenLab }: { onOpenLab?: () => void } = {}): React.JSX.Element {
   const { t, formatDate } = useI18n()
   const { devices, scenario, setScenario, setDeviceConnected } = useDeviceStore()
   const demoMode = useDemoMode()
@@ -171,6 +171,19 @@ export function DiagnosticsPage(): React.JSX.Element {
               <p className="text-caption text-ink-3">{t('diag.readingDots')}</p>
             )}
           </SectionCard>
+
+          {onOpenLab && (
+            <SectionCard
+              title={t('lab.diagEntryTitle')}
+              action={
+                <Button size="sm" variant="secondary" data-testid="lab-open" onClick={onOpenLab}>
+                  {t('lab.open')}
+                </Button>
+              }
+            >
+              <p className="text-caption text-ink-3">{t('lab.diagEntryHint')}</p>
+            </SectionCard>
+          )}
 
           {demoMode && (
           <SectionCard title={t('diag.demoControl')} action={<Badge tone="neutral">{t('diag.demoBadge')}</Badge>}>

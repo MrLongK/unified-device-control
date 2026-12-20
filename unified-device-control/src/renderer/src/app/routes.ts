@@ -1,4 +1,4 @@
-import { Activity, Boxes, Globe, Keyboard, Layers, LayoutGrid, Mouse, Settings2 } from 'lucide-react'
+import { Activity, Boxes, Globe, Keyboard, Layers, LayoutGrid, Mouse, Settings2, Wrench } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { MessageKey } from '../i18n/core'
 
@@ -17,6 +17,7 @@ export type RouteId =
   | 'profiles'
   | 'settings'
   | 'diagnostics'
+  | 'adapterLab'
 
 export interface RouteDef {
   id: RouteId
@@ -38,6 +39,8 @@ export const ROUTES: RouteDef[] = [
   { id: 'magnetic', labelKey: 'nav.magnetic', descriptionKey: 'nav.magnetic', icon: Keyboard, group: 'hidden' },
   { id: 'rate', labelKey: 'nav.rate', descriptionKey: 'nav.rate', icon: Activity, group: 'hidden' },
   { id: 'lighting', labelKey: 'nav.lighting', descriptionKey: 'nav.lighting', icon: Activity, group: 'hidden' },
+  // 开发者测试台：仅由诊断页入口进入，不出现在全局导航
+  { id: 'adapterLab', labelKey: 'nav.adapterLab', descriptionKey: 'nav.adapterLabDescription', icon: Wrench, group: 'hidden' },
   // 演示页：仅开发构建或用户主动开启演示模式时出现在侧栏
   { id: 'mouse', labelKey: 'nav.mouse', descriptionKey: 'nav.mouseDescription', icon: Mouse, group: 'legacy' },
   { id: 'keyboard', labelKey: 'nav.keyboard', descriptionKey: 'nav.keyboardDescription', icon: Keyboard, group: 'legacy' },

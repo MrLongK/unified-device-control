@@ -8,6 +8,8 @@
 
 **i18n 完成**：简体中文 / 繁體中文 / English / 日本語四语言（键源 zh-Hans，四语键集与占位符一致）；设置→外观→语言即时切换并持久化（preload 事件 zod-JIT 吞事件已修复）；官方名/型号/真实 HID 产品名/诊断技术值不翻译（见 [docs/I18N.md](docs/I18N.md)）。
 
+**跨品牌设备适配平台（2026-12-21，新增旁路子系统）**：独立数据文件 `resources/adapter-catalog/catalog.json`（品牌/协议族/型号资料，A–D 来源等级 + L0–L4 验证等级 + 逐能力状态，独立于可执行代码）与 `virtual-profiles.json`（5 个虚拟设备档案：QMK/VIA 机械键盘、磁轴键盘、无线键盘、游戏鼠标）；统一 `DeviceAdapter` 接口与 `AdapterRegistry`（ATK RS7 / ATK COMPX / Generic HID / QMK Raw HID / VIA Raw HID / Virtual 六个内置适配器，按型号/协议族/VID-PID 匹配）；`VirtualDeviceProvider` 虚拟设备 + 协议模拟 + 故障注入（写被拒/写被忽略/读超时/写超时/设备忙/无效数据/断开/重连）+ 通信日志；`AdapterPlatformService` 统一真实+虚拟设备视图与读写事务（真实 RS7 回报率经既有 `KeyboardControlService` 代理；未达 L3 的真实能力一律拒绝写入；虚拟结果恒带 `simulated:true` 且不代表真机验证）；`Hub Research` 只读静态研究模块（公开 https 页面/JS 静态分析、WebHID 过滤器/端点/参数候选、A–D 证据分级，不执行远程代码）；签名目录更新（Ed25519 验签 + sha256/size + minAppVersion 兼容 + apply/rollback + JSONL 审计，不执行远程代码）。开发者测试台为隐藏路由 `adapterLab`（诊断页入口；普通导航不可见）。详见 [docs/adapter-system/00-project-audit.md](docs/adapter-system/00-project-audit.md) 及同目录 01–05 文档。**未验证**：第二品牌/真实 QMK/VIA/COMPX 写入、可执行适配器（明确不开放）、断电持久化。
+
 **资源中心 / 更新 / 适配器授权完成**：设置页「资源与更新」（自动检查、下载与安装前确认、主程序更新不静默安装）与「适配器」（声明式 manifest 导入→预览→确认启用→撤销；授权不等于写入许可，写入仍由本地证据与已验证能力门禁约束；见 [docs/RESOURCES-UPDATES.md](docs/RESOURCES-UPDATES.md)、[docs/ADAPTERS.md](docs/ADAPTERS.md)）。
 
 **Windows 打包**：electron-builder 26.18.0 + NSIS x64（未签名）。**当前最终交付包**：`release/KM-Hub-Setup-0.1.0.exe`（HEAD `291d55a`，含键盘改键/磁轴；129,895,676 B；sha256 `68ed315702e292041ea24591dc50140221fd0cdeb6aa77de134cb73bdd4e0fb9`）；打包版探针/改键与磁轴 app 层 E4/UI 只读已验证；**静默安装/卸载未在本轮重跑**（本机用户生产安装运行中，原因与升级路径见 §6.10）；此前 `8605d38` 包的安装/卸载/自启动清理/保留用户数据验证见 §6.9（历史）。详见 [docs/BUILD-RELEASE.md](docs/BUILD-RELEASE.md) §6.10。
@@ -34,11 +36,13 @@ electron/main/        主进程：IPC、只读诊断、窗口控制、截图模�
   keymap/             按键配置本地存储（keymaps.json 多套 sets、keymap-baseline.json、magnetic-baseline.json）
   control/            KeyboardControlService（回报率/灯光/改键/磁轴读写事务）、keymap-controller、magnetic-controller
   adapters/atk/       RS7 协议：rs7-keyboard-protocol（回报率/灯光）、rs7-keymap-protocol（VIA keymap + 高级槽）、rs7-keymap-defaults（内置层 0 默认）、rs7-magnetic-protocol（travel/RT/deadband）
+  adapter-platform/   跨品牌适配平台（旁路）：catalog（资料库加载/校验）、protocols（QMK/VIA Raw HID 帧编解码+内存模拟器）、adapters（统一 DeviceAdapter 实现）、registry（按型号/协议族选择）、virtual/provider（虚拟设备+故障注入+日志）、unified-service（真实+虚拟统一读/写事务与门控）、catalog-release（Ed25519 签名目录更新/回滚/审计）、research/hub-research（只读静态研究）、fallback（资料库加载失败兜底）
 electron/preload/     最小 typed API（window.deviceAPI）；事件解析 helper（CSP 下 zod jitless）
-electron/shared/      Zod 契约与 IPC 信道；event-parse（事件安全解析）
+electron/shared/      Zod 契约与 IPC 信道；adapter-platform（跨品牌适配平台 Zod 契约）；event-parse（事件安全解析）
+resources/adapter-catalog/  adapter 资料库 catalog.json + virtual-profiles.json（独立数据文件，随应用打包；Zod 严格校验/交叉引用校验）
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              设备 + 设备详情（设备展示+设备概况+功能入口；完整参数在二级设备信息页）+ 独立功能页（键盘改键/磁轴设置/回报率/灯光/设备信息）+ 设备库 + 原厂 Hub + 功能演示页（仅演示模式）+ 配置中心 + 设置 + 诊断
+  pages/              设备 + 设备详情（设备展示+设备概况+功能入口；完整参数在二级设备信息页）+ 独立功能页（键盘改键/磁轴设置/回报率/灯光/设备信息）+ 适配器测试台（隐藏路由，诊断页入口）+ 设备库 + 原厂 Hub + 功能演示页（仅演示模式）+ 配置中心 + 设置 + 诊断
   i18n/               四语言字典（zh-Hans 键源）、I18nProvider/useI18n、消息映射（translateMessage）
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
@@ -47,7 +51,7 @@ src/renderer/src/
   components/app/     页面壳、卡片、参数行、feature-page（独立功能页外壳与设备上下文）、keymap-panel/keymap-key-dialog/magnetic-panel/keyboard-rate-panel/keyboard-lighting-panel（独立功能页面板）、automation-panel（配置中心自动切换区）、resource-panel（资源与更新）、adapter-panel（适配器）
   data/               演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
-docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / KEYBOARD-CONTROL / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
+docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / KEYBOARD-CONTROL / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图 / adapter-system/（跨品牌适配平台审计/设计/验证/发布报告）
 ```
 
 ## 命令
@@ -60,6 +64,9 @@ pnpm hid:enum-node         # Node 运行时只读枚举
 pnpm hid:enum-electron     # Electron 运行时只读枚举
 pnpm hub:probe             # S7-B 官方 Hub 实测探测（ATK；产物写入 ../tools/hub-probe）
 pnpm hub:open-smoke        # 入口回归：preload→IPC→HubController 在独立窗口打开并关闭 ATK HUB
+pnpm adapter-platform:smoke # 适配平台 headless 回归（真实只读+虚拟读写/故障/隔离/签名目录状态；临时 userData，不写真实设备）
+pnpm adapter-lab:ui-smoke   # 适配器测试台 UI 回归（真实窗口操作虚拟设备/故障/日志/重置；不写真实设备）
+pnpm hub:research -- --brand=ATK --model=RS7 --hub-url=https://hub.atk.pro/ --hub-research-out=<dir>  # Hub 静态研究（仅 https 公开页/JS；不执行远程代码）
 pnpm capture               # 截图到 docs/screenshots（1280×800 全页）
 electron . --capture --pages=mouse --sizes=1440x900,1920x1080 --out=<dir>
 pnpm s6:keyboard-probe    # S6-R1：RS7 键盘只读探测（GET 回报率/灯光）

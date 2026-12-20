@@ -1,6 +1,19 @@
 # 状态（STATUS）
 
-> **最新：2026-12-20 晚「设备详情页重构 v2 · 左右卡片等宽等高」（HEAD `ddac0e9`；新安装包 `af5627ed…`）见下方第一张表；其后「问题整合整改」「最终集成」「后续阶段」为历史记录。**
+> **最新：2026-12-21「跨品牌设备适配平台」（HEAD `0d948dd`；新安装包 `bb1171d0…`）见下方第一张表；其后「问题整合整改」「设备详情页重构 v2」「最终集成」「后续阶段」为历史记录。**
+
+## 跨品牌设备适配平台（2026-12-21，HEAD `0d948dd`）
+
+| 项 | 结果 |
+| --- | --- |
+| 项目审计（R1） | `docs/adapter-system/00-project-audit.md`：现状（已完成/部分/未开发）+ 文件:行号证据 + 12 项验收差距 + 风险/迁移建议 + 模块与实施顺序；源码核对（非仅文档/注释） |
+| 资料库 / 统一适配器（R2） | 独立数据 `resources/adapter-catalog/{catalog,virtual-profiles}.json`：4 品牌 / 7 型号 / 6 协议族 / 5 虚拟档案；A–D 来源 + L0–L4 验证等级 + 逐能力状态（read/write/unifiedScalar/simulatedOnly/evidenceIds）；严格 Zod + 交叉引用校验；`DeviceAdapter` 接口 + `AdapterRegistry` 6 适配器（ATK RS7/COMPX、Generic HID、QMK Raw HID、VIA Raw HID、Virtual），按 modelId/协议族/VID-PID/productIncludes 匹配；QMK/VIA 帧编解码（32B Raw HID；VIA 子集 0x01–0x04）+ 内存模拟器；不伪造 VID/PID |
+| 虚拟设备 / 故障注入 / 测试台（R3） | `VirtualDeviceProvider`：5 虚拟档案（QMK/VIA 机械、磁轴、无线、游戏鼠标）、添加/移除/切型号/连接/能力启停/范围覆盖/日志/重置；7 类故障（write-rejected/write-ignored/read-timeout/write-timeout/device-busy/invalid-data/disconnect；一次性或持续；作用域）；`AdapterPlatformService` 统一真实+虚拟列表与读写事务（per-device 锁→读前值→写→settle→回读→比对→恢复；真实 RS7 回报率委托既有 `KeyboardControlService`；真实写仅 L3+/write=true；结构化能力不在标量 API；虚拟结果恒 `simulated:true` 且注明不代表真机验证）；隐藏路由 `adapterLab`（诊断页入口、普通导航不可见）+ 四语 85 键 + 统一设备/虚拟设备/能力参数/故障/日志/资源更新面板 |
+| Hub 研究（R4） | `research/hub-research.ts` 只读静态研究（仅 https/拒内网与凭据/白名单主机；抓公开页+同源脚本并记录 sha256；正则提取 WebHID 过滤器/机制/端点/型号/参数候选；A–D 分级最高 B；不执行远程代码/WASM/不触设备）；`--hub-research` 对真实 `hub.atk.pro` 实跑：grade C、13 artifacts/9 fetched、8 脚本分析、30 端点、20 型号候选、0 过滤器（入口页为 SPA 壳，已如实记录）；22 单测 |
+| 签名目录更新（R5） | `CatalogReleaseService`：Ed25519 验签 + sha256/size + semver/minAppVersion + apply/rollback + JSONL 审计 + 损坏回退；拒绝 executable 等未知字段；默认 `not-configured`；26 单测（篡改签名/bundle/不兼容/未知 key/回滚/审计/损坏回退）；**未接真实 GitHub 远端** |
+| 自动化与回归（R6） | **573/573（53 文件）**（原 416 未改 + 新增 157：catalog 24/protocols 18/registry 17/virtual 32/unified 18/release 26/research 22）；tsc 0、eslint 0、build 通过；开发版与打包版 `--adapter-platform-smoke` 29/29、`--adapter-lab-ui-smoke` 32/32（consoleErrors=[]）、`--ui-routes-smoke` 15/15、`--keyboard-ui-smoke` 全 flags；真实 RS7 仅只读 GET 2000 Hz（本轮未执行真实写入）；旧 416 测试/UI/协议/写入链路未改；截图 4 张 + 日志 16 份 + hub-research 报告 |
+| 当前安装包 | `release/KM-Hub-Setup-0.1.0.exe`（HEAD `0d948dd`，干净树）**129,954,567 B** sha256 `bb1171d032834fb9e71e4ff10412fa6672a40feffc2c03d8f77b9d9382ab9372`；app.asar `94b2cc0d…`（65,317,738 B，含 adapter-platform/adapter-catalog/virtual-profiles）；portable `600bfc49…`（115,393,997 B，未验证运行）；打包版全部 smoke 通过；详见 `docs/BUILD-RELEASE.md` §6.14 |
+| 未完成/风险 | 真实第二品牌/QMK/VIA/COMPX 硬件验证；真实 GitHub 签名目录发布/更新；新包安装/卸载真机、第二台电脑、portable 运行时；可执行适配器**明确不开放**（无沙箱/证书/审查流水线）；既有架构 P0（同型号多台合并、传输未按 deviceKey 绑定、真实写入未用 InterfaceLockManager/无事件/无持久审计）未迁移；既有 UI 回报率/灯光仍按 RS7 modelId 门控；虚拟设备不进主界面（仅测试台/统一 API）；详见 `docs/adapter-system/05-acceptance-report.md §4`。**总体：有条件通过** |
 
 ## 问题整合整改（2026-12-20 晚，HEAD `d6df615`）
 

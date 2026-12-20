@@ -1,5 +1,17 @@
 # 状态（STATUS）
 
+> **最新：2026-12-20 晚「问题整合整改」（HEAD `d6df615`；新安装包 `2825cf9f…`）见下方第一张表；其后「最终集成」「后续阶段」为历史记录。**
+
+## 问题整合整改（2026-12-20 晚，HEAD `d6df615`）
+
+| 项 | 结果 |
+| --- | --- |
+| 跨电脑设备隔离（P0） | 根因：首页 `showcase` 以静态型号注册表为“设备目录”遍历（无设备也输出 ATK 卡片）+ `ProfileService` 无条件播种 RS7 默认档案 + 演示 Mock 默认可见。修复：首页/侧栏/标题栏/详情只输出本机 HID 当前在连且可解析的鼠标/键盘（断开即移除）；配置档案仅对“当前连接或已有档案”型号展示/建默认档案；演示页/演示控制仅开发构建或用户「设置→演示模式」开启；移除 RS7 deviceKey 硬编码兜底。**第二台电脑/无 ATK 真机验收未完成**（空列表由 showcase/profile 单测覆盖） |
+| 独立功能页与设计统一（P1–P3） | 设备详情只留概览+功能入口+原厂 Hub 入口+信息摘要；拆出独立路由 `deviceInfo`/`keymap`/`magnetic`/`rate`/`lighting`（统一 `PageShell`+`FeaturePage` 设备上下文+`SectionCard` 设计语言）；改键/磁轴由后端 `getKeyboardFeatureSupport` 门控、未连接/不支持显示空态；四语言同步新增 26+ 键；演示页默认隐藏；原厂 Hub 不嵌入主界面；旧 `keyboard-section.tsx` 堆叠组件删除；截图 16 张（1440×900 双主题） |
+| 回归验证 | typecheck/lint/**test 416/416（46 文件）**/build；开发与打包版 `--ui-routes-smoke`（14 路由+演示开关，`consoleErrors=[]`）与 `--keyboard-ui-smoke`（6 功能入口、回报率 2000Hz、灯光只读原值）通过；真机写入 `--profile-smoke`（2000→1000→2000，verified）、`--keymap-e4`/`--magnetic-e4`（8/8、finalDiff=[]）全部恢复；详见 `docs/REMEDIATION-2026-12-20.md` §5 |
+| 新安装包（当前交付） | `release/KM-Hub-Setup-0.1.0.exe`（HEAD `d6df615`，干净树）**129,899,525 B** sha256 `2825cf9f8caae662ec9a7f3f85eb556fcb6a76a2aa20aff2e18e053de39d113a`；app.asar `5b9dd7db…`；portable `c451e618…`（115,348,885 B，运行未验证）；旧包 `68ed3157…` 已取代；**全新安装/升级/卸载/自启动清理未重跑**（用户生产安装运行中，NSIS 配置/脚本未变）；详见 `docs/BUILD-RELEASE.md` §6.11 |
+| 未完成/风险 | 第二台电脑/无 ATK 真机、新包覆盖安装/卸载、portable 运行时、UI 写入按钮点击、回报率/灯光仍按型号（非后端能力字段）门控、真实鼠标功能页未实现、同型号多台共享档案、Mock 评审钩子残留（默认不可见）；详见 `docs/REMEDIATION-2026-12-20.md` §6 |
+
 ## 最终集成（2026-12-20）
 
 | 项 | 结果 |
@@ -8,7 +20,7 @@
 | 资源与更新 / 适配器 | 设置页「资源与更新」（真实 raw index 联调、在线/离线/校验/不自动下载、下载与打开均需确认）与「适配器」（示例 manifest 导入→预览→确认启用→撤销→重启持久化 14/14 UI smoke 通过；授权≠写入许可）；见 `docs/RESOURCES-UPDATES.md`、`docs/ADAPTERS.md` |
 | 门禁 | 2026-12-20 晚（键盘改键与磁轴后）：typecheck/lint/**test 413/413（46 文件）**/build/smoke/UI smokes；此前最终验收门禁 313/313（40 文件）+ 全部 smoke 通过 |
 | 键盘改键与磁轴（2026-12-20 新增） | 改键：单键映射/交换/禁用/恢复、4 层（6×16、5 空位/91 有效键）、多套配置 sets（保存/应用/重命名/删除、上限 20）、启动/重连自动恢复 active 配置、失败回读恢复；磁轴：触发点 0.10–3.40mm、RT 0.02–3.40mm、死区 0.02–0.50mm（单位 0.01mm），全局（跳过 SOCD 管理键）与单键、恢复基线、SOCD 3 槽只读；**真机 E4**：改键 `05`（F12↔F11/交换/禁用/恢复，整层 diff=0，app 层 `--keymap-e4` 通过）、磁轴 `03 96 03/07/0b`（F12 travel 1.50↔2.00、RT 0.50↔0.60、deadband 0.16↔0.20，全量 diff=0，`--magnetic-e4` 通过）、SOCD 槽 point/rt 联动（researcher E4，恢复）；能力 `keyboard.keymap/actuation/rapid_trigger/deadband` verified；SOCD/RS/OKS/AKS/MT/TGL/DKS 写入未开放；功耗/断电持久化、批量写未验证；见 `docs/KEYBOARD-CONTROL.md`、`docs/s6-evidence/keyboard-remap-magnetic-protocol.md`、`keyboard-advanced-actions.md` |
-| 打包（当前最终包，键盘改键/磁轴） | `release/KM-Hub-Setup-0.1.0.exe`（HEAD `291d55a`）**129,895,676 B**，sha256 `68ed315702e292041ea24591dc50140221fd0cdeb6aa77de134cb73bdd4e0fb9`；win-unpacked app.asar `da988484…` 与 NSIS 内同源；打包版 `--smoke`/`--hid-discover`（6 设备/23 接口）/`--s6-keyboard-probe`（2000Hz/灯光原值）、`--keymap-e4`（8/8、diff=0）、`--magnetic-e4`（8/8、diff=0）、UI 只读 CDP（改键/磁轴/SOCD 3 槽）通过；**静默安装/卸载/自启动清理本轮未重跑**（用户生产安装 `E:\Apps\KM HUB` 运行中，避免覆盖；NSIS 配置/脚本与 `8605d38` §6.9 相同，仅 app.asar 变化）；portable sha `548544e4…` 未验证运行；**未签名**；见 `docs/BUILD-RELEASE.md` §6.10（§6.9 为历史） |
+| 打包（历史包，键盘改键/磁轴；已被上文「问题整合整改」新包 2825cf9f… 取代） | `release/KM-Hub-Setup-0.1.0.exe`（HEAD `291d55a`）**129,895,676 B**，sha256 `68ed315702e292041ea24591dc50140221fd0cdeb6aa77de134cb73bdd4e0fb9`；win-unpacked app.asar `da988484…` 与 NSIS 内同源；打包版 `--smoke`/`--hid-discover`（6 设备/23 接口）/`--s6-keyboard-probe`（2000Hz/灯光原值）、`--keymap-e4`（8/8、diff=0）、`--magnetic-e4`（8/8、diff=0）、UI 只读 CDP（改键/磁轴/SOCD 3 槽）通过；**静默安装/卸载/自启动清理本轮未重跑**（用户生产安装 `E:\Apps\KM HUB` 运行中，避免覆盖；NSIS 配置/脚本与 `8605d38` §6.9 相同，仅 app.asar 变化）；portable sha `548544e4…` 未验证运行；**未签名**；见 `docs/BUILD-RELEASE.md` §6.10（§6.9 为历史） |
 | 最终验收 | 2026-12-20：QA 对键盘改键/磁轴回归（HEAD `291d55a`，task-14）：全门禁绿（typecheck/lint/test **413/413（46 文件）**/build/smoke/ui:routes-smoke 10 路由/keyboard:ui-smoke/catalog:ui-smoke 21+catalog:persist-check/resources:ui-smoke 15+verify+resources:check）；真机只读基线/`--keymap-e4`/`--magnetic-e4`（no-force，各 8/8、finalDiff=[]）/服务层受控写入（F12↔F11、F12 travel 2.00↔1.50）全部通过并恢复；UI 只读 1440/1280/960 四语言无溢出；文档 `docs/QA-REPORT.md`（终版 v2.0，评分 **86/100**，结论**通过（附已知限制与未验证项）**）、`docs/TEST-CHECKLIST.md`（终版 v2.0，新增 Q1–Q22 改键、R1–R21 磁轴/高级、X1–X26）；**用户当前默认 rate=2000 Hz（用户真实设置），测试全程未改** |
 | 未验证/限制 | 托盘菜单人工点击与图标位置（通知区域被 BitDock 接管）、真实登录自启、安装版自动切换复验、鼠标 Z1 E3/E4（离线）、灯光写入、断电保持（onboard_saved）、大安装包下载与真实断网、Win+D 被 BitDock 接管、TOFU 无签名、网页 Hub 分析生成适配器暂缓、适配器更新为显式确认（非自动下载安装）；干净机器/交互式向导/升级/多用户/portable 未验证；**键盘改键/磁轴**：断电/重启持久化（仅 HID 重开保持）、磁轴批量写（0d/0e）、keymap 批量 0x13/reset 0x06、SOCD/RS/OKS/AKS/MT/TGL/DKS 写入、SOCD 键独立写优先级、物理拔插重连恢复、RS/OKS/AKS 语义、自动切换/配置档案不含 keymap/磁轴 |
 

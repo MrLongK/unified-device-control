@@ -1,6 +1,6 @@
 # Windows 打包与发布记录（BUILD-RELEASE）
 
-> 日期：2026-12-20（Asia/Shanghai）· 执行者：researcher（task-8 打包 spike；后续最终重打/修复/验收为后续任务）· 状态：**当前交付包为问题整合整改包（HEAD `d6df615`，sha256 `2825cf9f…`，跨电脑设备隔离 + 独立功能页）— 见 §6.11；§6.10（`291d55a`，键盘改键/磁轴）、§6.9（`8605d38`）、§6.8（`f4a438e`）、§7 为历史记录。**
+> 日期：2026-12-20（Asia/Shanghai）· 执行者：researcher（task-8 打包 spike；后续最终重打/修复/验收为后续任务）· 状态：**当前交付包为设备详情页重构包（HEAD `61ea212`，sha256 `4be0f669…`，设备详情 UI/信息架构重构）— 见 §6.12；§6.11（`d6df615`，跨电脑设备隔离 + 独立功能页）、§6.10（`291d55a`，键盘改键/磁轴）、§6.9（`8605d38`）、§6.8（`f4a438e`）、§7 为历史记录。**
 > 关联：[PLAN-REMAINING.md](PLAN-REMAINING.md) §4。产物位于 `release/`（已 gitignore，不入库）；构建日志在 `_toolchain/packaging-logs/`（本地忽略）。
 
 ## 1. 结论摘要
@@ -374,9 +374,34 @@
 
 **本轮未执行项**：全新安装/升级/卸载/自启动清理（用户生产安装 `E:\Apps\KM HUB` 运行中，未覆盖；NSIS 脚本/配置与 §6.9 相同，仅 app.asar 变化）；第二台电脑/无 ATK 设备真机验收（本机 RS7+Z1 接收器在连；空列表由 showcase/profile 单测覆盖，见 REMEDIATION §6.1）；portable 运行时；UI 写入按钮点击；四语言新页面逐页截图。
 
-## 7. 构建来源历史（中间态说明；已由 §6.11 当前包取代）
+### 6.12 设备详情页重构包（2026-12-20 19:29–19:4x）
 
-> 以下为 00:16–00:36 第一批 spike 的记录，仅作历史/证据链保留。**当前交付包为 §6.11 的 `2825cf9f…`（HEAD `d6df615`）；§6.10 的 `68ed3157…`（`291d55a`）及旧 `ef154f2c…` / `afc2e834…` / `e24b64cc…` / `72344fb5…` 不再交付。**
+> 对应提交 `61ea212`（feat(device-detail)）；设计/验收见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md`；**本节取代 §6.11 成为当前交付包**。
+
+| 项 | 值 |
+| --- | --- |
+| HEAD / 工作树 | `61ea212`；构建时工作树干净（`git status --porcelain` 为空） |
+| 构建命令 | `pnpm run dist:nsis`（tsc + electron-vite build + electron-builder --win nsis --x64）→ exit 0（19:29）；随后 `electron-builder --win portable --x64` → exit 0（19:36） |
+| 构建警告 | 同 §6.11：electron-builder 依赖收集回退手动遍历 `node_modules`；不影响产物，打包版 smoke 实测 node-hid 正常加载并读到真实 RS7 |
+| NSIS 安装包 | `release/KM-Hub-Setup-0.1.0.exe` **129,900,201 B** sha256 `4be0f6694270aa1ccf0bf655446659f6b656179c877558acd2aa38915d4ba904`（mtime 19:29:31；未签名 NotSigned） |
+| blockmap | 135,984 B sha256 `c5e20cf2c58db925911699c5781981193ecd7c53cdb6a770ebb987e0fff83eca` |
+| app.asar | 64,997,797 B sha256 `faf69141b823ded7e3c76ea56f7e8b147eab0cf7a6e00f5be6e3c625beee2fd5`；含 `detail-overview`/`detail-more-params`、设备功能与设备识别/连接信息两卡逻辑 |
+| win-unpacked exe | 250,847,232 B sha256 `f7ddfbf10e29e3535b23d1f532510e83c69225195a5b2271b39aa0e9a7616fc1` |
+| portable（可选） | `release/KM-Hub-0.1.0-portable.exe` **115,348,786 B** sha256 `28879c76f1759fce9f726b03e59965882c20b10fe8a01f80ad32204a86ece999`（同源 out/ 重建；mtime 19:36:30；**运行时未验证**） |
+| 旧包取代链 | `68ed3157…`（§6.10，291d55a）→ `2825cf9f…`（§6.11，d6df615）→ **`4be0f669…`（本节，61ea212）**；§6.10/§6.11 不再交付 |
+
+**打包版验证（`release/win-unpacked/KM Hub.exe`，临时 `--data-dir`；日志 `_toolchain/device-detail-redesign-2026-12-20/logs/pkg2-*`）**
+
+| 项 | 结果 |
+| --- | --- |
+| `--ui-routes-smoke` | exit 0：`ok=true`；14 路由全部通过；演示模式默认关闭时 mouse/keyboard 回首页，开启 `kmhub.demo-mode=1` 后演示页可渲染；`consoleErrors=[]` |
+| `--keyboard-ui-smoke`（含新布局/二级页断言） | exit 0：`ok=true`，`flags` 全 true（connected/opened/entriesOk/layoutOk/infoOk/backFromInfo/rateOk/lightingOk）；`layout.h3=["ATK RS7","设备功能"]`（仅 2 张卡，无独立「设备信息」卡）；设备概况含 设备概况/更多设备参数/品牌/设备类型/连接方式/分组；「更多设备参数」→ `infoPage.sections=["设备识别","连接信息"]`；返回后 6 个功能入口齐全；回报率 `2000 Hz` 读取成功、灯光只读原值成功 |
+
+**本轮未执行项**：全新安装/升级/卸载/自启动清理（用户生产安装 `E:\Apps\KM HUB` 运行中，未覆盖）；第二台电脑/无 ATK 设备真机验收；portable 运行时；UI 写入按钮点击；四语言新页面逐页截图（详见 `docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md §5` 与 `docs/REMEDIATION-2026-12-20.md §6`）。
+
+## 7. 构建来源历史（中间态说明；已由 §6.12 当前包取代）
+
+> 以下为 00:16–00:36 第一批 spike 的记录，仅作历史/证据链保留。**当前交付包为 §6.12 的 `4be0f669…`（HEAD `61ea212`）；§6.11 的 `2825cf9f…`（`d6df615`）、§6.10 的 `68ed3157…`（`291d55a`）及旧 `ef154f2c…` / `afc2e834…` / `e24b64cc…` / `72344fb5…` 不再交付。**
 
 | 时间 | 事件 |
 | --- | --- |
@@ -396,7 +421,7 @@
 
 ## 8. 未验证项与已知限制
 
-> 注：本节主体为第一批 spike 记录；当前包（`d6df615`）的限制与未验证项以 **§6.11 末尾** 及 `docs/REMEDIATION-2026-12-20.md §6` 为准（§6.10 为上一版）。
+> 注：本节主体为第一批 spike 记录；当前包（`61ea212`）的限制与未验证项以 **§6.12 末尾**、`docs/DEVICE-DETAIL-REDESIGN-2026-12-20.md §5` 及 `docs/REMEDIATION-2026-12-20.md §6` 为准（§6.11/§6.10 为历史版本）。
 
 | 项 | 状态/说明 |
 | --- | --- |

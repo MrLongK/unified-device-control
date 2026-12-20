@@ -87,9 +87,21 @@
 | 无意义留白/卡片堆叠/拥挤 | 通过：卡片 2 张（原 3 张）；两栏比例 1.18:0.82；960 单列无横向溢出 |
 | 原有业务功能全部正常 | 通过：设备卡片点击进入详情、6 个功能入口跳转（keyboard-ui-smoke 实测回报率/灯光路由；routes-smoke 加载全部功能页）、原厂 Hub 按钮保留、返回、能力门控、连接状态均正常 |
 
-### 4.4 新安装包（PENDING_PKG_SECTION）
+### 4.4 新安装包与打包版验证（HEAD `61ea212`，干净工作树）
 
-见 `docs/BUILD-RELEASE.md` §6.12（打包/打包版 smoke 结果在构建后回填）。
+| 产物 | 大小 | sha256 | 说明 |
+| --- | --- | --- | --- |
+| `release/KM-Hub-Setup-0.1.0.exe` | **129,900,201 B** | `4be0f6694270aa1ccf0bf655446659f6b656179c877558acd2aa38915d4ba904` | 未签名；x64；NSIS；mtime 19:29:31；由 HEAD `61ea212` 构建 |
+| `release/KM-Hub-Setup-0.1.0.exe.blockmap` | 135,984 B | `c5e20cf2c58db925911699c5781981193ecd7c53cdb6a770ebb987e0fff83eca` | 自动生成 |
+| `release/win-unpacked/resources/app.asar` | 64,997,797 B | `faf69141b823ded7e3c76ea56f7e8b147eab0cf7a6e00f5be6e3c625beee2fd5` | 含新详情页/设备信息页逻辑；与 NSIS 同源 |
+| `release/win-unpacked/KM Hub.exe` | 250,847,232 B | `f7ddfbf10e29e3535b23d1f532510e83c69225195a5b2271b39aa0e9a7616fc1` | 内层可执行 |
+| `release/KM-Hub-0.1.0-portable.exe` | 115,348,786 B | `28879c76f1759fce9f726b03e59965882c20b10fe8a01f80ad32204a86ece999` | 同源重建；运行时未验证 |
+
+**打包版 smoke（`release/win-unpacked/KM Hub.exe`，临时 `--data-dir`；日志 `logs/pkg2-*`）**
+
+- `--ui-routes-smoke`：`ok=true`；14 路由全部通过；演示模式开关生效；`consoleErrors=[]`。
+- `--keyboard-ui-smoke`（新增布局/二级页断言）：`ok=true`，`flags` 全 true；`layout.h3=["ATK RS7","设备功能"]`（仅 2 张卡、无独立「设备信息」卡）；设备概况含 设备概况/品牌/设备类型/连接方式/分组；「更多设备参数」→ `infoPage.sections=["设备识别","连接信息"]`；返回后 6 个功能入口；回报率读 `2000 Hz`、灯光只读原值成功。证明新页面已进包且 node-hid 正常读取真实 RS7。
+- 旧包 `2825cf9f…`（HEAD `d6df615`）与新包 `4be0f669…` 的差异仅本次设备详情页重构及文案；构建/验证记录见 `docs/BUILD-RELEASE.md` §6.12。
 
 ## 5. 未验证 / 限制
 

@@ -12,6 +12,7 @@ import { KeyboardPage } from './pages/keyboard'
 import { ProfilesPage } from './pages/profiles'
 import { SettingsPage } from './pages/settings'
 import { DiagnosticsPage } from './pages/diagnostics'
+import { useHubStore } from './state/hub-store'
 
 function renderPage(
   route: RouteId,
@@ -43,18 +44,19 @@ function renderPage(
 
 export function App({ initialRoute, capture }: { initialRoute?: string | null; capture?: boolean }): React.JSX.Element {
   const [route, setRoute] = useState<RouteId>(() => (isRouteId(initialRoute) ? initialRoute : 'devices'))
-  const [deviceKey, setDeviceKey] = useState<string | null>(null)
+  const { activeDeviceKey, setActiveDeviceKey } = useHubStore()
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const navigate = useCallback((next: RouteId) => {
     setRoute(next)
   }, [])
+  // 设备详情页的当前设备统一由 HubStore.activeDeviceKey 决定：侧栏设备项、卡片点击、搜索定位都写同一状态，避免各入口打开不同设备。
   const openDevice = useCallback((key: string) => {
-    setDeviceKey(key)
+    setActiveDeviceKey(key)
     setRoute('device')
-  }, [])
+  }, [setActiveDeviceKey])
   const page = useMemo(
-    () => renderPage(route, navigate, deviceKey, openDevice),
-    [route, navigate, deviceKey, openDevice],
+    () => renderPage(route, navigate, activeDeviceKey, openDevice),
+    [route, navigate, activeDeviceKey, openDevice],
   )
 
   return (

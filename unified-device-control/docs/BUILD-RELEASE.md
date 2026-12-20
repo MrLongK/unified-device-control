@@ -1,6 +1,6 @@
 # Windows 打包与发布记录（BUILD-RELEASE）
 
-> 日期：2026-12-20（Asia/Shanghai）· 执行者：researcher（task-8）· 状态：**打包 spike 已通过；NSIS 安装包为中间态快照，最终发布包需在波次二完成后重打**（见 §7）。
+> 日期：2026-12-20（Asia/Shanghai）· 执行者：researcher（task-8 打包 spike；最终重打与验收为后续任务）· 状态：**最终包已重打（HEAD `f4a438e`）并完成安装/探针/托盘/自启动/卸载验收 — 见 §6.8；§7 为中间态历史记录（已被取代）。**
 > 关联：[PLAN-REMAINING.md](PLAN-REMAINING.md) §4。产物位于 `release/`（已 gitignore，不入库）；构建日志在 `_toolchain/packaging-logs/`（本地忽略）。
 
 ## 1. 结论摘要
@@ -9,14 +9,14 @@
 | --- | --- |
 | electron-builder | 已安装 **26.18.0**（devDependency；pnpm 11，工作区 store），安装耗时约 19s；未改现有 scripts，仅新增 `dist:*` |
 | 解包构建（`--dir`） | 通过：`release/win-unpacked`，使用本地 `node_modules/electron/dist`（未下载 Electron zip），耗时约 15s |
-| NSIS 安装包 | 通过：`release/KM-Hub-Setup-0.1.0.exe`，**129,780,691 B**，sha256 `ef154f2c255f3864d942d926e95c6d3f484e1faf0a22ef2bc13fc2ab0d35826d` |
-| portable（可选） | 产物已生成：`release/KM-Hub-0.1.0-portable.exe`，**115,240,558 B**，sha256 `afc2e8347b74bf4382b90682cdc73764fbccb676220c2d20d36f23d7b1fff9dc`；**运行时未验证**（见 §6.5） |
-| 打包后只读探针 | 通过：`--smoke`（SMOKE_OK，crashed=false）、`--hid-discover`（readOnly，6 设备/23 接口）、`--s6-keyboard-probe`（1000 Hz；灯光 effect=4/speed=127/RGB 255,0,0/brightness=100）；**解包版与已安装版均通过** |
+| NSIS 安装包（最终） | 通过：`release/KM-Hub-Setup-0.1.0.exe`，**129,852,419 B**，sha256 `e24b64cc07ca4c94b54e83e2cafdf6ebb1f264a01b5485d9d8d87cdbdea4f859`（HEAD `f4a438e`，干净工作树；详见 §6.8）；旧中间态 `ef154f2c…` 已被覆盖（§7 历史） |
+| portable（可选，最终重打） | 产物已重打：`release/KM-Hub-0.1.0-portable.exe`，**115,298,635 B**，sha256 `debac7711bddf71e0eb4cbb452a344810adfd0594a7d137312b0a2633370cb8a`；**运行时仍未验证**（见 §6.5；不纳入验收） |
+| 打包后只读探针 | 最终安装版通过：`--smoke`（SMOKE_OK，crashed=false）、`--hid-discover`（readOnly，6 设备/23 接口）、`--s6-keyboard-probe`（1000 Hz；灯光 effect=4/speed=127/RGB 255,0,0/brightness=100）；**stderr 为空**（无并发 cache 报错） |
 | node-hid 原生模块 | 正确解包：`resources/app.asar.unpacked/node_modules/node-hid/**`（含 `prebuilds/HID-win32-x64/node-napi-v4.node`），未走 hoisted/staging 改造 |
-| 安装验证 | NSIS 静默安装 `/S`：退出 0，7.1s；安装到 `%LOCALAPPDATA%\Programs\KM Hub`；桌面/开始菜单快捷方式与卸载项创建；Run 键无新增；已安装程序只读探针通过 |
-| 卸载验证 | 静默卸载 `/S /currentuser`：退出 0，4.1s；安装目录、快捷方式、卸载项均移除；Run 键无 KM Hub 项；`%APPDATA%\KM Hub` 用户数据完整保留（文件与哈希与安装前一致） |
+| 安装验证（最终包） | NSIS 静默安装 `/S`：退出 0，7.1s；安装到 `%LOCALAPPDATA%\Programs\KM Hub`；桌面/开始菜单快捷方式与卸载项创建；Run 键无新增；只读探针通过；托盘创建/关闭到托盘/第二实例恢复/`--hidden`/`closeToTray=false` 真退出均通过（§6.8） |
+| 卸载验证（最终包） | 静默卸载 `/S /currentuser`（自启动关闭）：退出 0，4.07s；安装目录、快捷方式、卸载项均移除；Run 键无 KM Hub 项；`%APPDATA%\KM Hub` 用户数据完整保留（卸载前后哈希一致）。**自启动开启时卸载不清 Run 项**（已如实记录，§6.8/§10） |
 | 签名 | **未签名**（无证书；`Get-AuthenticodeSignature` = NotSigned）；SmartScreen 可能提示，见 §8 |
-| 未验证 | 干净机器/全新用户配置、交互式安装向导、升级/降级、多用户/per-machine、portable 运行时、托盘/自启动在新包中的行为（中间态未接线，最终重打后必验）；见 §8 |
+| 未验证 | 干净机器/全新用户配置、交互式安装向导、升级/降级、多用户/per-machine、portable 运行时、托盘菜单真实点击、自动切换在安装版复验、卸载清理自启动 Run 项的修复（详见 §6.8 与 §8） |
 
 ## 2. 依赖与环境
 
@@ -68,7 +68,7 @@
 
 > 并发说明：工作树在整个过程中由其他成员并行修改（D1/波次二接线）；打包前 `git rev-parse HEAD` = `b627957`，`git status --porcelain` = 57 项未提交；`out/` 由我在 00:16:37 重建；之后 00:31:42 他人又重建了 `out/`。**本记录中 NSIS 安装包对应 00:16:37 的 `out/` 快照**（见 §7）。
 
-## 5. 产物清单
+## 5. 产物清单（第一批 spike 记录；最终包见 §6.8）
 
 | 产物 | 路径 | 大小 | sha256 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -146,7 +146,67 @@
 ### 6.7 测试回归
 
 安装 electron-builder 后执行 `pnpm test`：**28 文件 / 207 tests 通过**（00:36，4.27s）。`pnpm build` 于 00:16 通过（tsc + electron-vite）。本次未重跑 lint（未改源码）。
-## 7. 构建来源（中间态说明）与最终重打必要性
+
+### 6.8 最终包（HEAD f4a438e）验收（2026-12-20 10:44–11:00）
+
+> 本批为**最终打包执行**（researcher，基于 lead 指定的稳定提交）。**未改任何源码/配置**；仅写入 `release/` 与本文件（及 gitignored 的 `_toolchain/` 日志/脚本）。未 commit/push（由 lead 提交）。
+
+**构建信息**
+
+| 项 | 值 |
+| --- | --- |
+| HEAD / 远端 | `f4a438e3fd2ce2fa6b4e1ac6e3f8fd8f55cc3e36`；`git ls-remote origin refs/heads/main` = 同值；`git status --short` = **0 项**（打包前/打包中/验证后均干净） |
+| 门禁（10:44，`_toolchain/packaging-logs/final/`） | `typecheck` exit 0（日志空）；`lint` exit 0（仅 `$ eslint .` 一行）；`test` **40 文件 / 313 测试全部通过**；`build` exit 0 |
+| out/ 输入 | `out/main/index.js`、`out/preload/index.js` 10:44:56；`out/renderer/index.html` 10:44:58（本次构建）；renderer assets：`index-CqmOI2mF.js` 1,716,193 B、`index-Hp8q21eP.css`、`measure-DpyjQND4.js`、`drag-measure-D_f0sxhq.js`、`layout-fetched-KYnTwY2n.js` |
+| NSIS 构建 | `ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/" node "$PNPM" exec electron-builder --win nsis --x64` → `NSIS_EXIT=0`；日志 `final/nsis.log`；安装包 mtime **10:45:54** |
+| portable 构建（可选） | 同一镜像 + `--win portable --x64` → exit 0；日志 `final/portable.log`；产物 mtime **10:48:46** |
+| 并发说明 | 打包期间 QA 的 i18n 实例以**临时 data-dir**（`%TEMP%/kmhub-qa-final/i18n`，`--hidden`，port 9333）运行，不占用真实 `%APPDATA%\KM Hub`，不影响本任务；我们的探针 stderr 为空（无 Chromium cache 报错）。10:48:51 有并发成员/负责人**再次重建 out/**：来自同一干净 HEAD，renderer asset 文件名/大小及 main/preload 大小与 10:44 构建一致；两个 exe 均已于此前完成（10:45:54 / 10:48:46），**产物不受影响** |
+| 旧中间态包 | 被覆盖：NSIS `ef154f2c…`（129,780,691 B）→ 新 `e24b64cc…`；portable `afc2e834…`（115,240,558 B）→ 新 `debac771…`；旧 blockmap `0970af9f…` → 新 `41297ef0…`；**旧 sha 不再引用** |
+
+**最终产物**
+
+| 产物 | 大小 | sha256 | 备注 |
+| --- | --- | --- | --- |
+| `release/KM-Hub-Setup-0.1.0.exe` | **129,852,419 B**（约 123.8 MB） | `e24b64cc07ca4c94b54e83e2cafdf6ebb1f264a01b5485d9d8d87cdbdea4f859` | 未签名；x64；per-user；NSIS；ProductName `KM Hub` / ProductVersion `0.1.0`；sha256 经 `sha256sum` 与 `Get-FileHash` 双验一致 |
+| `release/KM-Hub-Setup-0.1.0.exe.blockmap` | 135,956 B | `41297ef04e6af4d39631a69d9f00f4af1d5420cf3df313a516c93a8bee1755df` | 自动生成（差分更新元数据，当前未使用） |
+| `release/KM-Hub-0.1.0-portable.exe` | **115,298,635 B** | `debac7711bddf71e0eb4cbb452a344810adfd0594a7d137312b0a2633370cb8a` | 未签名；由同一 out 重打；**运行时仍未验证**（§6.5；不纳入验收） |
+| `release/win-unpacked/` | 约 425 MB | — | 当前为 portable 构建重建版（10:48）；`resources/app.asar` 64,627,780 B sha256 `54fc9f2a9e7c59931b6a5d0ca300f7baa304a311930c2f4c3116648f87271507`；内层 `KM Hub.exe` 250,847,232 B；`resources/tray-icon.png` 700 B |
+| 已安装卸载器 | 264,501 B | — | 安装后位于 `%LOCALAPPDATA%\Programs\KM Hub\Uninstall KM Hub.exe`（仅安装时生成，win-unpacked 中无） |
+
+**验证记录（实际运行；日志/脚本见 `_toolchain/packaging-logs/final/`）**
+
+| 项 | 结果 |
+| --- | --- |
+| 环境前置 | 打包/安装/探针前 `Get-Process 'KM Hub'` / `electron` 无 KM Hub 窗口（无并发开发实例占用真实 `%APPDATA%\KM Hub`）；自启动测试前 Run 键仅 `AMDNoiseSuppression/Weixin/GameViewer/BitDock` |
+| 静默安装 | `/S` exit 0，**7,103 ms**；安装目录 `%LOCALAPPDATA%\Programs\KM Hub`（含 `KM Hub.exe` 250,847,232 B、`Uninstall KM Hub.exe` 264,501 B、`resources/`、`locales/` 等）；桌面 `KM Hub.lnk`、开始菜单 `KM Hub.lnk` 创建；卸载项 `HKCU\...\Uninstall\6247cc0e-d08a-5a8f-bed7-0cc74add662e`（`KM Hub 0.1.0` / `0.1.0`，UninstallString `"…\Uninstall KM Hub.exe" /currentuser`）；Run 键无新增 |
+| 安装版只读探针（临时 `--data-dir`，`unset ELECTRON_RUN_AS_NODE`） | `--smoke` exit 0：`SMOKE_OK={"url":"file:///C:/Users/32302/AppData/Local/Programs/KM%20Hub/resources/app.asar/out/renderer/index.html","crashed":false}`；`--hid-discover` exit 0：`readOnly=true`、**6 设备 / 23 接口**；`--s6-keyboard-probe` exit 0：`readOnly=true`、`reportRate hz=1000`、`lighting effect=4/speed=127/RGB 255,0,0/brightness=100`、`adapterReportRate=1000`；三次 **stderr 均为空**（无 Chromium cache 报错） |
+| 托盘创建 / 正常启动（安装版，临时 data-dir，CDP 9566） | `TRAY_CREATED={"created":true,"iconPath":"C:\\Users\\32302\\AppData\\Local\\Programs\\KM Hub\\resources\\tray-icon.png","language":"zh-Hans"}`；`APP_READY={"hidden":false,"automationEnabled":true,"automationDevices":0,"pollMs":1000}`；主窗口 `visible=true / hwnd=152831842 / title="KM Hub · KeyMouse Hub"`；4 个 KM Hub 进程（main+gpu+utility+renderer），无 electron 进程 |
+| 设置页与资源中心（安装版，CDP 实读 DOM） | 侧栏点「设置」→ 页面含：`外观`、`资源与更新`、`适配器`、`导入适配器`、`暂无适配器`、`检查更新`、`检查适配器更新`、`最近检查 12/20 10:51`、`状态 已是最新`、`版本 0.1.0`（i18n 第二批后的最终文案；新增文案已生效） |
+| 安装版启动自动检查（真实网络） | 8s 后自动检查：临时 data-dir `client-state.json` `lastIndexOk=true`、`lastIndexOffline=false`、`lastIndexSha256=874d410e…`（与仓库 `resources/index.json` 一致）、`lastAdapterCheckAt` 已写；`updates/update-state.json` `lastCheckStatus=up-to-date`；`updates/` 仅 `update-state.json`（无 exe、无适配器授权文件）→ **未自动下载/未自动授权**。真实默认 data-dir 启动同样写入 `%APPDATA%\KM Hub\client-state.json`（lastIndexOk=true，10:56:47） |
+| 关闭到托盘（默认 `closeToTray=true`） | 对安装版主窗口发 `WM_CLOSE`（`win.ps1 close -TargetPid 85424`）→ 2s 后主进程 `hwnd=0 / title 空 / visible=false`，**4 个进程仍存活**，CDP 页面仍可读 → 窗口隐藏到托盘、后台继续运行 |
+| 托盘恢复（等效路径） | 关闭态启动第二实例（同 `--data-dir`）→ 第二进程 1,045 ms 内 exit 0；原进程窗口恢复 `visible=true / hwnd=152831842 / title="KM Hub · KeyMouse Hub"`（单实例锁 + `second-instance` → `showMainWindow`，与托盘 `onShow` 同一函数） |
+| `--hidden` 启动（安装版，另一临时 data-dir，CDP 9567） | `APP_READY={"hidden":true,...}`；`TRAY_CREATED.created=true`；4 个 KM Hub 进程全部 `hwnd=0 / visible=false`（无可见窗口）；CDP 可访问页面；`Stop-Process` 清理后 0 进程 |
+| `closeToTray=false` 真退出 | 设置页/IPC 置 `closeToTray=false`（`已保存`）→ `WM_CLOSE` → 进程数归 0（**干净退出**，无残留子进程） |
+| 开机自启动（设置页真实点击，临时 data-dir） | 首次：开关 `aria-checked false→true`；`AUTOSTART_APPLY={"enabled":true,"ok":true,"openAtLogin":true,"error":null}`；Run 键新增 `electron.app.KM Hub = "C:\Users\32302\AppData\Local\Programs\KM Hub\KM Hub.exe" --hidden`（安装版 exe 路径 + `--hidden`）；`app-settings.json` `autoStart:true`。关闭：`AUTOSTART_APPLY={enabled:false,ok:true,openAtLogin:false}`；`aria-checked true→false`；Run 项消失；`autoStart:false` |
+| 开机自启动启动同步（真实默认 data-dir） | 在 `autoStart=true` 落盘后重启安装版：启动日志 `AUTOSTART_SYNC={"ok":true,"openAtLogin":true,"error":null}`；设置页开关 `aria-checked=true`；随后点开关关闭 → Run 项清除、`autoStart:false`、`closeToTray:true` |
+| 静默卸载（自启动**已关**，`/S /currentuser`） | exit 0，**4,074 ms**；安装目录删除（exists=False）；桌面/开始菜单快捷方式消失；HKCU Uninstall 无 KM Hub 项；Run 键无 KM Hub 项；`%APPDATA%\KM Hub` 保留且卸载前后哈希一致：`profiles.json` `D6608CA8…DCD6D`（842 B）、`identity-selections.json` `43633EFE…58CA1`（116 B）、`device-presence.json` `83483927…06233`（432 B）、`app-settings.json` `BE66D125…962D3`（241 B，`autoStart:false`）、`profile-backups/` 4 文件 |
+| 静默卸载（自启动**开启**，专项验证） | **发现缺陷**：exit 0 / 4,082 ms；安装目录、快捷方式、卸载项均移除；但 **HKCU Run 仍残留 `electron.app.KM Hub = "…\KM Hub.exe" --hidden`（已删除的 exe 路径）**；`%APPDATA%\KM Hub\app-settings.json`（`autoStart:true`）保留。测试后已手工删除该 Run 值，并把真实 `app-settings.json` 的 `autoStart` 恢复为 `false`（保留默认设置文件；当前真实 `%APPDATA%\KM Hub` 无 KM Hub Run 项） |
+| 清理 | 测试用 `%TEMP%\kmhub-final` 已删除；无 KM Hub 残留进程；Run 键无 KM Hub 项；截图/日志保留在 `_toolchain/packaging-logs/final/`（gitignored） |
+
+**最终包未验证项 / 已知限制**
+
+- **卸载不清理自启动 Run 项（自启动开启时）**：见上表；复现：安装 → 设置页开「开机启动」→ 确认 `HKCU\...\Run\electron.app.KM Hub` → 静默卸载 → Run 项仍在（指向已不存在的 exe）。影响：留一条失效启动项；若用户重装并启动（设置仍 `autoStart:true`）会再次注册。缓解/修复建议（未在本批实施，需改 `electron-builder.yml`/NSIS 配置并重打）：(a) NSIS `include` 自定义 `customUnInstall` 删除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `electron.app.KM Hub`；(b) 卸载前提示用户先关闭「开机启动」；(c) 应用启动时若检测运行中的 exe 与设置不一致则自愈。**本批按 lead 要求如实记录，未伪造通过**。
+- 托盘图标真实鼠标点击/菜单项（显示/退出）仍未验证：本机通知区域被 BitDock 接管（QA 已记录）；等价路径（`second-instance` 显示、`closeToTray=false` 退出、`tray.test.ts` 8 项）已覆盖；托盘「退出」菜单未在安装版点击。
+- 自动切换（前台应用切换）**未在安装版复验**：QA 已在开发构建 + 真实 RS7 + 真实前台切换验证（`PLATFORM-AUTOMATION.md` §10.2；本次未重跑写入设备）；安装版仅验证 `automationEnabled:true, automationDevices:0` 的默认启动状态与设置页/自动切换开关存在。设备保持只读探针（键盘 1000 Hz；未做写入）。
+- 交互式安装向导、改安装目录、升级/降级/覆盖安装、干净机器/新用户、多用户/per-machine、杀软/SmartScreen 实际提示：未验证（同 §8）。
+- portable 运行时：未验证（仅重打产物；§6.5）。
+- `%APPDATA%\KM Hub\catalog.json` 在真实数据中不存在（本机真实数据未创建过目录分组；安装/卸载前后均 MISSING）——保留语义已由存在文件（profiles/identity/presence/app-settings/backups）证明。
+- 本次真实 `%APPDATA%\KM Hub` 因自启动验证新生成 `app-settings.json`（默认值 + `autoStart:false`，241 B）与 `client-state.json/index-cache.json/updates/update-state.json`（资源检查状态）；其余既有文件未改（profile-backups 仍 4 文件）。
+- 时间：11:00 前完成；6h 周期未实跑（8s 首次已在安装版实跑）；镜像构建未出现下载（工具集已缓存）。
+
+## 7. 构建来源历史（中间态说明；已由 §6.8 最终包取代）
+
+> 以下为 00:16–00:36 第一批 spike 的记录，仅作历史/证据链保留。**最终交付包为 §6.8 的 `e24b64cc…`；旧 `ef154f2c…` / `afc2e834…` 不再引用。**
 
 | 时间 | 事件 |
 | --- | --- |
@@ -238,7 +298,8 @@ sha256sum release/KM-Hub-Setup-*.exe
 
 | 风险 | 影响 | 缓解/备注 |
 | --- | --- | --- |
-| 中间态安装包被误当最终版 | 交付物缺少波次二功能/修复 | 本文件 §7 明确标注；最终重打前不发布；不要引用 ef154f2c… 为最终校验和 |
+| 中间态安装包被误当最终版 | 交付物缺少波次二功能/修复 | **已重打并取代（§6.8）**：最终包 `e24b64cc…`；旧 `ef154f2c…` 仅历史记录，不引用 |
+| 自启动开启时卸载残留 Run 项 | 卸载后留下失效启动项；重装启动会按 autoStart=true 再次注册 | **已知限制（§6.8 实测）**：卸载前关闭「开机启动」可清除；修复需 NSIS `include` 自定义卸载钩子删 `HKCU\...\Run\electron.app.KM Hub`（本批未改配置/未重打）；文档明示 |
 | 无代码签名 | SmartScreen“未知发布者”、杀软可能拦截，用户信任成本高 | 明示未签名；后续可购证书签名（需用户决策）；更新策略要求用户确认 + sha256 |
 | 工作树并发修改 | 产物与源码不一致、探针结果不可归因 | 打包前记录 HEAD/未提交数；最终从稳定提交重建；本次已如实记录 |
 | pnpm 依赖收集回退 | 若未来 node_modules 结构变化，手工遍历可能漏包 | 每次打包必须先验 app.asar.unpacked 含 node-hid 且跑 --hid-discover（6/23）；如失效再启用 hoisted/staging（PLAN §4.4） |
@@ -257,3 +318,4 @@ sha256sum release/KM-Hub-Setup-*.exe
 - probe.ps1：PowerShell 探针包装（Start-Process + 重定向 stdout/stderr）；state.ps1、install.ps1、uninstall.ps1、procs.ps1：安装/卸载/状态/进程核对脚本。
 - pkg-*.{out,err}：解包版探针输出；installed-*.{out,err}：已安装版探针输出；portable-*.{out,err}：portable 探针输出（0 字节，未回传）。
 - 构建缓存：%LOCALAPPDATA%\electron-builder\Cache\（7zip@1.0.0、nsis-3.0.4.1、nsis-resources-3.4.1）。
+- **最终重打（§6.8）证据**：`_toolchain/packaging-logs/final/` — `typecheck.log`、`lint.log`、`test.log`（40/313）、`build.log`、`nsis.log`、`portable.log`；`installed-{smoke,hid-discover,s6-keyboard-probe}.{out,err}`；`gui.out/.err`、`gui-start.txt`、`hidden.out/.err`、`gui-default*.out`、`state-{before-install,after-install,before-uninstall,after-uninstall}.txt`、`install.txt`、`uninstall{,-2,-3}.txt`；脚本 `s1-probes.ps1`、`s2-gui-start.ps1`、`s3-list-procs.ps1`、`s4-second-instance.ps1`、`s5-gui-default-start.ps1`、`s6-artifact-meta.ps1`、`ev-info.js`、`ev-toggle-autostart.js`、`ev-closeoff.js`、`ev-body.js`。旧批次日志仍在 `_toolchain/packaging-logs/` 根目录。

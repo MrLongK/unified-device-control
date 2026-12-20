@@ -149,7 +149,7 @@ export function Sidebar({
                   title={tooltip}
                   onClick={() => {
                     setActiveDeviceKey(item.key)
-                    onNavigate('devices')
+                    onNavigate('device')
                   }}
                   className={cn(
                     'group relative flex w-full items-center transition-colors duration-150',

@@ -1,5 +1,4 @@
 import { Switch } from '../components/ui/switch'
-import { Badge } from '../components/ui/badge'
 import { Segmented, SegmentedItem, Tabs } from '../components/ui/tabs'
 import { PageShell } from '../components/app/page-shell'
 import { SectionCard } from '../components/app/section-card'
@@ -9,12 +8,15 @@ import { AdapterPanel } from '../components/app/adapter-panel'
 import { useTheme, type ThemeMode } from '../design-system/theme'
 import { useHubStore } from '../state/hub-store'
 import { useAppSettings } from '../state/settings-store'
+import { LANGUAGES, LANGUAGE_LABELS, translateMessage, useI18n, type Language } from '../i18n'
 import type { SettingsPatch } from '@shared/contracts'
 
 export function SettingsPage(): React.JSX.Element {
+  const { t } = useI18n()
   const { mode, setMode } = useTheme()
   const { catalog, applyCatalog } = useHubStore()
   const { settings, loading, error, saving, issue, update } = useAppSettings()
+  const language: Language = settings?.language ?? 'zh-Hans'
 
   const updateSearch = async (patch: { autoExpand?: boolean; autoOpen?: boolean }): Promise<void> => {
     try {
@@ -30,37 +32,55 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   return (
-    <PageShell title="设置">
+    <PageShell title={t('settings.title')}>
       <div className="grid grid-cols-12 gap-5">
         <div className="col-span-12 space-y-5 xl:col-span-8">
           {(error || issue) && (
             <div className="rounded-[14px] border border-danger/25 bg-danger-soft px-4 py-2.5 text-caption text-danger">
-              {issue ?? error}
+              {translateMessage(t, issue ?? error)}
             </div>
           )}
 
-          <SectionCard title="外观">
+          <SectionCard title={t('settings.appearance')}>
             <ParameterRow
-              label="主题"
+              label={t('settings.theme')}
               control={
                 <Tabs value={mode} onValueChange={(value) => setMode(value as ThemeMode)}>
-                  <Segmented>
-                    <SegmentedItem value="light">浅色</SegmentedItem>
-                    <SegmentedItem value="dark">深色</SegmentedItem>
-                    <SegmentedItem value="system">跟随系统</SegmentedItem>
+                  <Segmented aria-label={t('settings.theme')}>
+                    <SegmentedItem value="light">{t('settings.themeLight')}</SegmentedItem>
+                    <SegmentedItem value="dark">{t('settings.themeDark')}</SegmentedItem>
+                    <SegmentedItem value="system">{t('settings.themeSystem')}</SegmentedItem>
                   </Segmented>
                 </Tabs>
               }
             />
-            <ParameterRow label="语言" control={<Badge tone="neutral">简体中文</Badge>} />
+            <ParameterRow
+              label={t('settings.language')}
+              control={
+                <Tabs
+                  value={language}
+                  onValueChange={(value) => {
+                    if (value !== language) change({ language: value as Language })
+                  }}
+                >
+                  <Segmented aria-label={t('settings.language')}>
+                    {LANGUAGES.map((lang) => (
+                      <SegmentedItem key={lang} value={lang}>
+                        {LANGUAGE_LABELS[lang]}
+                      </SegmentedItem>
+                    ))}
+                  </Segmented>
+                </Tabs>
+              }
+            />
           </SectionCard>
 
-          <SectionCard title="设备">
+          <SectionCard title={t('settings.device')}>
             <ParameterRow
-              label="搜索时展开分组"
+              label={t('settings.searchAutoExpand')}
               control={
                 <Switch
-                  aria-label="搜索时展开分组"
+                  aria-label={t('settings.searchAutoExpand')}
                   checked={catalog?.search.autoExpand ?? true}
                   onCheckedChange={(checked) => {
                     void updateSearch({ autoExpand: checked })
@@ -69,10 +89,10 @@ export function SettingsPage(): React.JSX.Element {
               }
             />
             <ParameterRow
-              label="搜索时打开设备页"
+              label={t('settings.searchAutoOpen')}
               control={
                 <Switch
-                  aria-label="搜索时打开设备页"
+                  aria-label={t('settings.searchAutoOpen')}
                   checked={catalog?.search.autoOpen ?? false}
                   onCheckedChange={(checked) => {
                     void updateSearch({ autoOpen: checked })
@@ -82,12 +102,12 @@ export function SettingsPage(): React.JSX.Element {
             />
           </SectionCard>
 
-          <SectionCard title="启动与行为">
+          <SectionCard title={t('settings.startup')}>
             <ParameterRow
-              label="开机启动"
+              label={t('settings.launchAtStartup')}
               control={
                 <Switch
-                  aria-label="开机启动"
+                  aria-label={t('settings.launchAtStartup')}
                   checked={settings?.autoStart ?? false}
                   disabled={saving || loading || !settings}
                   onCheckedChange={(checked) => change({ autoStart: checked })}
@@ -95,10 +115,10 @@ export function SettingsPage(): React.JSX.Element {
               }
             />
             <ParameterRow
-              label="最小化到托盘"
+              label={t('settings.minimizeToTray')}
               control={
                 <Switch
-                  aria-label="最小化到托盘"
+                  aria-label={t('settings.minimizeToTray')}
                   checked={settings?.minimizeToTray ?? true}
                   disabled={saving || loading || !settings}
                   onCheckedChange={(checked) => change({ minimizeToTray: checked })}
@@ -106,10 +126,10 @@ export function SettingsPage(): React.JSX.Element {
               }
             />
             <ParameterRow
-              label="关闭窗口时最小化到托盘"
+              label={t('settings.closeToTray')}
               control={
                 <Switch
-                  aria-label="关闭窗口时最小化到托盘"
+                  aria-label={t('settings.closeToTray')}
                   checked={settings?.closeToTray ?? true}
                   disabled={saving || loading || !settings}
                   onCheckedChange={(checked) => change({ closeToTray: checked })}
@@ -118,12 +138,12 @@ export function SettingsPage(): React.JSX.Element {
             />
           </SectionCard>
 
-          <SectionCard title="自动切换">
+          <SectionCard title={t('settings.autoSwitch')}>
             <ParameterRow
-              label="前台应用自动切换配置"
+              label={t('settings.autoSwitchFront')}
               control={
                 <Switch
-                  aria-label="自动切换"
+                  aria-label={t('settings.autoSwitch')}
                   checked={settings?.automation.enabled ?? false}
                   disabled={saving || loading || !settings}
                   onCheckedChange={(checked) => {
@@ -141,10 +161,10 @@ export function SettingsPage(): React.JSX.Element {
         </div>
 
         <div className="col-span-12 space-y-5 xl:col-span-4">
-          <SectionCard title="关于">
+          <SectionCard title={t('settings.about')}>
             <div className="space-y-2 text-caption">
-              <div className="flex justify-between"><span className="text-ink-3">版本</span><span className="tabular">0.1.0</span></div>
-              <div className="flex justify-between"><span className="text-ink-3">数据</span><span>仅保存在本机</span></div>
+              <div className="flex justify-between"><span className="text-ink-3">{t('settings.version')}</span><span className="tabular">0.1.0</span></div>
+              <div className="flex justify-between"><span className="text-ink-3">{t('settings.data')}</span><span>{t('settings.dataLocal')}</span></div>
             </div>
           </SectionCard>
         </div>

@@ -3,23 +3,17 @@ import type { ResourceHubSnapshot, UpdateView } from '@shared/contracts'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { SectionCard } from './section-card'
+import { useI18n, translateMessage, type MessageKey } from '../../i18n'
 
-const STATUS_TEXT: Record<UpdateView['status'], string> = {
-  idle: '尚未检查',
-  available: '有更新',
-  'up-to-date': '已是最新',
-  incompatible: '版本不兼容',
-  offline: '离线',
-  error: '检查失败',
-}
+type Notice = { key?: MessageKey; text?: string }
 
-const STATUS_TONE: Record<UpdateView['status'], 'neutral' | 'accent' | 'warning' | 'danger' | 'success'> = {
-  idle: 'neutral',
-  available: 'accent',
-  'up-to-date': 'success',
-  incompatible: 'warning',
-  offline: 'warning',
-  error: 'danger',
+const STATUS_META: Record<UpdateView['status'], { labelKey: MessageKey; tone: 'neutral' | 'accent' | 'warning' | 'danger' | 'success' }> = {
+  idle: { labelKey: 'resource.status.idle', tone: 'neutral' },
+  available: { labelKey: 'resource.status.available', tone: 'accent' },
+  'up-to-date': { labelKey: 'resource.status.upToDate', tone: 'success' },
+  incompatible: { labelKey: 'resource.status.incompatible', tone: 'warning' },
+  offline: { labelKey: 'resource.status.offline', tone: 'warning' },
+  error: { labelKey: 'resource.status.error', tone: 'danger' },
 }
 
 function formatBytes(bytes: number): string {
@@ -29,22 +23,16 @@ function formatBytes(bytes: number): string {
   return bytes + ' B'
 }
 
-function formatTime(iso: string | null): string {
-  if (!iso) return '尚未检查'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
-}
-
 /**
  * 设置页「资源与更新」卡片：检查更新（只读）、按需下载（显式点击）、打开安装包（显式二次确认）。
- * 不自动下载、不自动打开、不静默安装；检查失败/离线只显示短状态。
+ * 不自动下载、不自动打开、不静默安装；检查失败/离线只显示短状态；
+ * 「已是最新 / 有更新 / 版本不兼容 / 离线」由状态行表达，不再追加重复 notice（仅失败时给一行提示）。
  */
 export function ResourcePanel(): React.JSX.Element {
+  const { t, formatDate } = useI18n()
   const [snapshot, setSnapshot] = useState<ResourceHubSnapshot | null>(null)
   const [busy, setBusy] = useState<'check' | 'download' | 'open' | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -66,13 +54,15 @@ export function ResourcePanel(): React.JSX.Element {
   const check = async (): Promise<void> => {
     if (busy !== null) return
     setBusy('check')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.check()
       setSnapshot(result.snapshot)
-      setMessage(result.message)
+      // 状态行已表达结果；仅失败时追加一行提示，避免「已是最新」重复出现
+      const nextStatus = result.snapshot.updates?.status ?? 'idle'
+      setNotice(nextStatus === 'error' ? { text: result.message } : null)
     } catch {
-      setMessage('检查失败')
+      setNotice({ key: 'resource.status.error' })
     } finally {
       setBusy(null)
     }
@@ -81,13 +71,13 @@ export function ResourcePanel(): React.JSX.Element {
   const download = async (version: string): Promise<void> => {
     if (busy !== null) return
     setBusy('download')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.downloadUpdate({ version })
       setSnapshot(result.snapshot)
-      setMessage(result.message)
+      setNotice({ text: result.message })
     } catch {
-      setMessage('下载失败')
+      setNotice({ key: 'resource.downloadFailed' })
     } finally {
       setBusy(null)
     }
@@ -96,13 +86,13 @@ export function ResourcePanel(): React.JSX.Element {
   const openInstaller = async (version: string): Promise<void> => {
     if (busy !== null) return
     setBusy('open')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.openInstaller({ version })
       setSnapshot(result.snapshot)
-      setMessage(result.message)
+      setNotice({ text: result.message })
     } catch {
-      setMessage('无法打开安装包')
+      setNotice({ key: 'resource.openFailed' })
     } finally {
       setBusy(null)
       setConfirmOpen(false)
@@ -113,49 +103,48 @@ export function ResourcePanel(): React.JSX.Element {
   const release = updates?.release ?? null
   const downloaded = updates?.downloaded ?? null
   const status = updates?.status ?? 'idle'
+  const statusMeta = STATUS_META[status]
   const canDownload = status === 'available' && release !== null && downloaded?.version !== release.version
   const downloadedVersion = downloaded?.version ?? null
+  const lastCheckedAt = updates?.lastCheckedAt ?? null
+  const noticeText = notice ? (notice.key ? t(notice.key) : translateMessage(t, notice.text ?? '')) : null
 
   return (
     <SectionCard
-      title="资源与更新"
-      description="检查新版本；下载与打开安装包均需你确认"
+      title={t('resource.title')}
+      description={t('resource.description')}
       action={
         <Button size="sm" variant="secondary" onClick={() => void check()} disabled={busy !== null}>
-          {busy === 'check' ? '检查中…' : '检查更新'}
+          {busy === 'check' ? t('resource.checking') : t('resource.check')}
         </Button>
       }
     >
       <div className="space-y-2.5 text-caption">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-ink-3">当前版本</span>
-          <span className="tabular text-ink">{updates?.currentVersion ?? '—'}</span>
+          <span className="text-ink-3">{t('resource.lastChecked')}</span>
+          <span className="tabular text-ink-2">{lastCheckedAt ? formatDate(lastCheckedAt, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : t('resource.status.idle')}</span>
         </div>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-ink-3">最近检查</span>
-          <span className="tabular text-ink-2">{formatTime(updates?.lastCheckedAt ?? null)}</span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-ink-3">状态</span>
-          <Badge tone={STATUS_TONE[status]} title={updates?.error ?? undefined}>
-            {STATUS_TEXT[status]}
+          <span className="text-ink-3">{t('resource.status')}</span>
+          <Badge tone={statusMeta.tone} title={updates?.error ?? undefined}>
+            {t(statusMeta.labelKey)}
           </Badge>
         </div>
 
         {status === 'incompatible' && release && (
           <div className="rounded-[10px] border border-warning/25 bg-warning-soft px-3 py-2 text-warning">
-            新版本 {release.version} 需应用 {release.minAppVersion} 及以上
+            {t('resource.incompatibleLine', { version: release.version, minVersion: release.minAppVersion })}
           </div>
         )}
 
         {canDownload && release && (
           <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line bg-surface-2 px-3 py-2">
             <span className="min-w-0 text-ink">
-              新版本 <span className="tabular">{release.version}</span>
+              <span className="tabular">{t('resource.newVersion', { version: release.version })}</span>
               <span className="ml-2 text-ink-3">{formatBytes(release.size)}</span>
             </span>
             <Button size="sm" variant="primary" onClick={() => void download(release.version)} disabled={busy !== null}>
-              {busy === 'download' ? '下载中…' : '下载更新'}
+              {busy === 'download' ? t('resource.downloading') : t('resource.download')}
             </Button>
           </div>
         )}
@@ -164,21 +153,21 @@ export function ResourcePanel(): React.JSX.Element {
           <div className="space-y-2 rounded-[10px] border border-line bg-surface-2 px-3 py-2">
             <div className="flex items-center justify-between gap-3">
               <span className="text-ink">
-                已下载 <span className="tabular">{downloadedVersion}</span>
+                <span className="tabular">{t('resource.downloaded', { version: downloadedVersion })}</span>
                 {downloaded ? <span className="ml-2 text-ink-3">{formatBytes(downloaded.size)}</span> : null}
               </span>
               {!confirmOpen && (
                 <Button size="sm" variant="secondary" onClick={() => setConfirmOpen(true)} disabled={busy !== null}>
-                  打开安装包
+                  {t('resource.openInstaller')}
                 </Button>
               )}
             </div>
             {confirmOpen && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
-                <span className="text-ink-2">将打开安装包，请按向导完成</span>
+                <span className="text-ink-2">{t('resource.confirmOpenNote')}</span>
                 <span className="flex items-center gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setConfirmOpen(false)} disabled={busy === 'open'}>
-                    取消
+                    {t('common.cancel')}
                   </Button>
                   <Button
                     size="sm"
@@ -186,7 +175,7 @@ export function ResourcePanel(): React.JSX.Element {
                     onClick={() => void openInstaller(downloadedVersion)}
                     disabled={busy !== null}
                   >
-                    {busy === 'open' ? '打开中…' : '确认打开'}
+                    {busy === 'open' ? t('resource.opening') : t('resource.confirmOpen')}
                   </Button>
                 </span>
               </div>
@@ -194,9 +183,9 @@ export function ResourcePanel(): React.JSX.Element {
           </div>
         )}
 
-        {message !== null && (
+        {noticeText !== null && (
           <p role="status" className="text-ink-2">
-            {message}
+            {noticeText}
           </p>
         )}
       </div>

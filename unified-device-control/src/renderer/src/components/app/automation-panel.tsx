@@ -65,7 +65,6 @@ export function AutomationGlobalCard({
           <Badge tone={automation.enabled ? 'success' : 'neutral'}>{automation.enabled ? t('automation.on') : t('automation.off')}</Badge>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-caption text-ink-2">{t('automation.title')}</span>
           <Switch
             aria-label={t('automation.title')}
             checked={automation.enabled}
@@ -221,10 +220,7 @@ export function AutomationDeviceCard({
 
   return (
     <div className="rounded-card border border-line bg-surface px-5 py-4 shadow-card">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-caption font-medium text-ink-2">{t('automation.title')}</p>
-        <Badge tone={automation.enabled ? 'success' : 'neutral'}>{automation.enabled ? t('automation.on') : t('automation.off')}</Badge>
-      </div>
+      <p className="mb-1 text-caption font-medium text-ink-2">{t('automation.rulesTitle')}</p>
       <ParameterRow
         label={t('automation.desktopDefault')}
         control={

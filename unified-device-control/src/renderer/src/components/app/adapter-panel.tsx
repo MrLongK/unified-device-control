@@ -10,33 +10,40 @@ import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { SectionCard } from './section-card'
+import { useI18n, translateMessage, messageKeyFromText, type MessageKey } from '../../i18n'
+import { capabilityLabel } from '../../lib/capability-label'
 
-const PERMISSION_LABELS: Record<ResourcePermission, string> = {
-  identity: '识别',
-  display: '展示',
-  read: '读取',
-  write: '写入',
+type Notice = { key?: MessageKey; vars?: Record<string, string | number>; text?: string }
+
+const PERMISSION_KEYS: Record<ResourcePermission, MessageKey> = {
+  identity: 'adapter.perm.identity',
+  display: 'adapter.perm.display',
+  read: 'adapter.perm.read',
+  write: 'adapter.perm.write',
 }
-const WRITE_HINT = '写入仍受设备验证约束：授权适配器不等于获得写入许可'
 
-function permissionText(permissions: ResourcePermission[]): string {
-  return permissions.map((item) => PERMISSION_LABELS[item]).join('、')
+function permissionText(t: ReturnType<typeof useI18n>['t'], permissions: ResourcePermission[]): string {
+  return permissions.map((item) => t(PERMISSION_KEYS[item])).join(t('adapter.listSeparator'))
 }
 
-function sourceLabel(sourceUrl: string | null): string {
-  if (!sourceUrl) return '未提供来源'
+function sourceLabel(t: ReturnType<typeof useI18n>['t'], sourceUrl: string | null): string {
+  if (!sourceUrl) return t('adapter.noSource')
   try {
     return new URL(sourceUrl).hostname
   } catch {
-    return '未提供来源'
+    return t('adapter.noSource')
   }
 }
 
-function updatePermissionLine(update: AdapterUpdateInfo): string | null {
+function updatePermissionLine(t: ReturnType<typeof useI18n>['t'], update: AdapterUpdateInfo): string | null {
   const parts: string[] = []
-  if (update.addedPermissions.length > 0) parts.push('新增权限：' + permissionText(update.addedPermissions))
-  if (update.removedPermissions.length > 0) parts.push('移除权限：' + permissionText(update.removedPermissions))
-  return parts.length > 0 ? parts.join('；') : null
+  if (update.addedPermissions.length > 0) {
+    parts.push(t('adapter.addedPermissions', { permissions: permissionText(t, update.addedPermissions) }))
+  }
+  if (update.removedPermissions.length > 0) {
+    parts.push(t('adapter.removedPermissions', { permissions: permissionText(t, update.removedPermissions) }))
+  }
+  return parts.length > 0 ? parts.join(t('adapter.permissionJoin')) : null
 }
 
 /**
@@ -44,11 +51,12 @@ function updatePermissionLine(update: AdapterUpdateInfo): string | null {
  * 仅声明式 manifest；不执行第三方代码；授权≠写入许可；不自动授权、不自动应用权限变化。
  */
 export function AdapterPanel(): React.JSX.Element {
+  const { t } = useI18n()
   const [list, setList] = useState<AdapterListView | null>(null)
   const [preview, setPreview] = useState<AdapterPreviewView | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -72,18 +80,21 @@ export function AdapterPanel(): React.JSX.Element {
   const importManifest = async (): Promise<void> => {
     if (busy !== null) return
     setBusy('import')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.previewImport()
       if (result.canceled) return
       if (!result.ok || !result.preview) {
-        setMessage('导入失败：' + (result.error?.message ?? '未知原因'))
+        setNotice({
+          key: 'adapter.importFailedWithReason',
+          vars: { reason: translateMessage(t, result.error?.message ?? '', t('adapter.none')) },
+        })
         return
       }
       setPreview(result.preview)
       setDialogOpen(true)
     } catch {
-      setMessage('导入失败')
+      setNotice({ key: 'message.adapter.importFailed' })
     } finally {
       setBusy(null)
     }
@@ -92,7 +103,7 @@ export function AdapterPanel(): React.JSX.Element {
   const confirmImport = async (): Promise<void> => {
     if (!preview || busy !== null) return
     setBusy('confirm')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.confirmImport({
         adapterId: preview.adapterId,
@@ -103,9 +114,9 @@ export function AdapterPanel(): React.JSX.Element {
         setDialogOpen(false)
         setPreview(null)
       }
-      setMessage(result.message)
+      setNotice({ text: result.message })
     } catch {
-      setMessage('启用失败')
+      setNotice({ key: 'message.adapter.enableFailed' })
     } finally {
       setBusy(null)
     }
@@ -114,13 +125,15 @@ export function AdapterPanel(): React.JSX.Element {
   const revoke = async (adapterId: string): Promise<void> => {
     if (busy !== null) return
     setBusy('revoke')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.revokeAdapter(adapterId)
       setList(result.snapshot.adapters)
-      setMessage(result.message)
+      // 列表项已显示「已撤销」徽标；成功时不再重复一条同样的 notice（失败/其它消息仍提示）
+      const duplicateBadge = result.ok && messageKeyFromText(result.message)?.key === 'message.adapter.revoked'
+      setNotice(duplicateBadge ? null : { text: result.message })
     } catch {
-      setMessage('撤销失败')
+      setNotice({ key: 'message.adapter.revokeFailed' })
     } finally {
       setBusy(null)
     }
@@ -129,13 +142,15 @@ export function AdapterPanel(): React.JSX.Element {
   const checkUpdates = async (): Promise<void> => {
     if (busy !== null) return
     setBusy('check')
-    setMessage(null)
+    setNotice(null)
     try {
       const result = await window.deviceAPI.resourceHub.checkAdapterUpdates()
       setList(result.snapshot.adapters)
-      setMessage(result.message)
+      const hasUpdates = (result.snapshot.adapters.updates ?? []).length > 0
+      // 无更新时「已是最新」是唯一反馈；有更新时由下方更新条目表达，避免重复
+      setNotice(result.ok && hasUpdates ? null : { text: result.message })
     } catch {
-      setMessage('检查失败')
+      setNotice({ key: 'resource.status.error' })
     } finally {
       setBusy(null)
     }
@@ -144,7 +159,7 @@ export function AdapterPanel(): React.JSX.Element {
   const applyUpdate = async (update: AdapterUpdateInfo): Promise<void> => {
     if (busy !== null) return
     setBusy('apply')
-    setMessage(null)
+    setNotice(null)
     try {
       const result: AdapterApplyResult = await window.deviceAPI.resourceHub.applyAdapterUpdate({
         adapterId: update.adapterId,
@@ -153,44 +168,50 @@ export function AdapterPanel(): React.JSX.Element {
         ...(update.permissionChanged ? { confirmPermissions: true } : {}),
       })
       setList(result.snapshot.adapters)
-      setMessage(result.message)
+      setNotice({ text: result.message })
     } catch {
-      setMessage('更新失败')
+      setNotice({ key: 'message.adapter.updateFailed' })
     } finally {
       setBusy(null)
     }
   }
 
   const existing = preview ? adapters.find((item) => item.adapterId === preview.adapterId) : undefined
-  const previewState = preview
+  const previewStateKey: MessageKey | null = preview
     ? existing
       ? existing.status === 'revoked'
-        ? '已撤销，确认后重新启用'
+        ? 'adapter.preview.state.revoked'
         : existing.manifestSha256 === preview.manifestSha256
-          ? '已授权，内容未变化'
-          : '内容有变化，需重新确认'
-      : '首次导入'
-    : ''
+          ? 'adapter.preview.state.unchanged'
+          : 'adapter.preview.state.changed'
+      : 'adapter.preview.state.first'
+    : null
+  const previewState = previewStateKey ? t(previewStateKey) : ''
+  const noticeText = notice
+    ? notice.key
+      ? t(notice.key, notice.vars)
+      : translateMessage(t, notice.text ?? '')
+    : null
 
   return (
     <>
       <SectionCard
-        title="适配器"
-        description="声明式适配器；授权不等于写入许可"
+        title={t('adapter.title')}
+        description={t('adapter.description')}
         action={
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button size="sm" variant="ghost" onClick={() => void checkUpdates()} disabled={busy !== null}>
-              检查更新
+              {t('adapter.checkUpdates')}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => void importManifest()} disabled={busy !== null}>
-              导入适配器
+              {t('adapter.import')}
             </Button>
           </div>
         }
       >
         <div className="space-y-2.5 text-caption">
           {adapters.length === 0 ? (
-            <p className="text-ink-3">暂无适配器</p>
+            <p className="text-ink-3">{t('adapter.empty')}</p>
           ) : (
             adapters.map((adapter) => (
               <div
@@ -202,7 +223,7 @@ export function AdapterPanel(): React.JSX.Element {
                     <span className="text-body text-ink">{adapter.name}</span>
                     <Badge tone="outline">{adapter.version}</Badge>
                     <Badge tone={adapter.status === 'authorized' ? 'success' : 'neutral'}>
-                      {adapter.status === 'authorized' ? '已授权' : '已撤销'}
+                      {adapter.status === 'authorized' ? t('adapter.authorized') : t('adapter.revoked')}
                     </Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -210,12 +231,12 @@ export function AdapterPanel(): React.JSX.Element {
                       <Badge
                         key={permission}
                         tone="neutral"
-                        title={permission === 'write' ? WRITE_HINT : undefined}
+                        title={permission === 'write' ? t('adapter.writeHint') : undefined}
                       >
-                        {PERMISSION_LABELS[permission]}
+                        {t(PERMISSION_KEYS[permission])}
                       </Badge>
                     ))}
-                    <span className="text-ink-3">来源：{sourceLabel(adapter.sourceUrl)}</span>
+                    <span className="text-ink-3">{t('adapter.source', { source: sourceLabel(t, adapter.sourceUrl) })}</span>
                   </div>
                 </div>
                 {adapter.status === 'authorized' && (
@@ -225,7 +246,7 @@ export function AdapterPanel(): React.JSX.Element {
                     onClick={() => void revoke(adapter.adapterId)}
                     disabled={busy !== null}
                   >
-                    撤销
+                    {t('adapter.revoke')}
                   </Button>
                 )}
               </div>
@@ -236,13 +257,13 @@ export function AdapterPanel(): React.JSX.Element {
             <div className="space-y-2 rounded-[10px] border border-line bg-surface-2 px-3 py-2">
               {updates.map((update) => {
                 const name = adapters.find((item) => item.adapterId === update.adapterId)?.name ?? update.adapterId
-                const permissionLine = updatePermissionLine(update)
+                const permissionLine = updatePermissionLine(t, update)
                 return (
                   <div key={update.adapterId + update.toVersion} className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-ink">
-                        {update.permissionChanged ? '需确认更新：' : '可更新：'}
-                        {name} <span className="tabular">{update.toVersion}</span>
+                      <span className="min-w-0 text-ink">
+                        {t(update.permissionChanged ? 'adapter.updateNeedsConfirm' : 'adapter.updateAvailable')}
+                        <span className="break-all">{name}</span> <span className="tabular">{update.toVersion}</span>
                       </span>
                       <Button
                         size="sm"
@@ -250,12 +271,12 @@ export function AdapterPanel(): React.JSX.Element {
                         onClick={() => void applyUpdate(update)}
                         disabled={busy !== null}
                       >
-                        {update.permissionChanged ? '确认更新' : '更新'}
+                        {t(update.permissionChanged ? 'adapter.updateConfirm' : 'adapter.update')}
                       </Button>
                     </div>
                     {permissionLine !== null && <p className="text-warning">{permissionLine}</p>}
                     {update.permissionChanged && (
-                      <p className="text-ink-3">权限有变化：确认后生效；不确认则保持当前版本</p>
+                      <p className="text-ink-3">{t('adapter.permissionsChangedNote')}</p>
                     )}
                   </div>
                 )
@@ -263,9 +284,9 @@ export function AdapterPanel(): React.JSX.Element {
             </div>
           )}
 
-          {message !== null && (
+          {noticeText !== null && (
             <p role="status" className="text-ink-2">
-              {message}
+              {noticeText}
             </p>
           )}
         </div>
@@ -280,53 +301,57 @@ export function AdapterPanel(): React.JSX.Element {
       >
         {preview && (
           <DialogContent className="w-[500px]">
-            <DialogTitle>导入适配器</DialogTitle>
+            <DialogTitle>{t('adapter.preview.title')}</DialogTitle>
             <DialogDescription>{previewState}</DialogDescription>
             <div className="mt-4 space-y-2 text-caption">
               <div className="flex justify-between gap-4">
-                <span className="text-ink-3">名称</span>
+                <span className="shrink-0 text-ink-3">{t('adapter.field.name')}</span>
                 <span className="text-right text-ink">
                   {preview.name} · {preview.brand} · {preview.version}
                 </span>
               </div>
               <div className="flex justify-between gap-4">
-                <span className="text-ink-3">来源</span>
+                <span className="shrink-0 text-ink-3">{t('adapter.field.source')}</span>
                 <span className="max-w-[300px] truncate text-right text-ink-2" title={preview.sourceUrl ?? undefined}>
-                  {preview.sourceUrl ?? '未提供来源'}
+                  {preview.sourceUrl ?? t('adapter.noSource')}
                 </span>
               </div>
               <div className="flex justify-between gap-4">
-                <span className="text-ink-3">适用型号</span>
+                <span className="shrink-0 text-ink-3">{t('adapter.field.models')}</span>
                 <span className="max-w-[300px] text-right text-ink-2">
-                  {preview.models.map((model) => model.displayName).join('、')}
+                  {preview.models.map((model) => model.displayName).join(t('adapter.listSeparator'))}
                 </span>
               </div>
               <div className="flex justify-between gap-4">
-                <span className="text-ink-3">声明能力</span>
+                <span className="shrink-0 text-ink-3">{t('adapter.field.capabilities')}</span>
                 <span className="max-w-[300px] text-right text-ink-2">
                   {preview.capabilities.length > 0
                     ? preview.capabilities
-                        .map((item) => item.label + (item.access === 'read-write' ? '（可写）' : '（只读）'))
-                        .join('、')
-                    : '无'}
+                        .map(
+                          (item) =>
+                            capabilityLabel(t, item.id, item.label) +
+                            t(item.access === 'read-write' ? 'adapter.cap.writable' : 'adapter.cap.readOnly'),
+                        )
+                        .join(t('adapter.listSeparator'))
+                    : t('adapter.none')}
                 </span>
               </div>
               <div className="flex items-start justify-between gap-4">
-                <span className="shrink-0 text-ink-3">请求权限</span>
+                <span className="shrink-0 text-ink-3">{t('adapter.field.permissions')}</span>
                 <span className="flex max-w-[300px] flex-wrap justify-end gap-1.5">
                   {preview.permissions.map((permission) => (
                     <Badge
                       key={permission}
                       tone="neutral"
-                      title={permission === 'write' ? WRITE_HINT : undefined}
+                      title={permission === 'write' ? t('adapter.writeHint') : undefined}
                     >
-                      {PERMISSION_LABELS[permission]}
+                      {t(PERMISSION_KEYS[permission])}
                     </Badge>
                   ))}
                 </span>
               </div>
               <div className="flex justify-between gap-4">
-                <span className="text-ink-3">内容指纹</span>
+                <span className="shrink-0 text-ink-3">{t('adapter.field.fingerprint')}</span>
                 <span className="max-w-[300px] break-all text-right font-mono text-[11px] text-ink-3">
                   {preview.manifestSha256}
                 </span>
@@ -334,7 +359,7 @@ export function AdapterPanel(): React.JSX.Element {
               {preview.warnings.length > 0 && (
                 <div className="space-y-1 rounded-[10px] border border-warning/25 bg-warning-soft px-3 py-2 text-warning">
                   {preview.warnings.map((warning) => (
-                    <p key={warning}>{warning}</p>
+                    <p key={warning}>{translateMessage(t, warning)}</p>
                   ))}
                 </div>
               )}
@@ -342,11 +367,11 @@ export function AdapterPanel(): React.JSX.Element {
             <div className="mt-5 flex items-center justify-end gap-2">
               <DialogClose asChild>
                 <Button size="sm" variant="ghost">
-                  取消
+                  {t('common.cancel')}
                 </Button>
               </DialogClose>
               <Button size="sm" variant="primary" onClick={() => void confirmImport()} disabled={busy !== null}>
-                {busy === 'confirm' ? '启用中…' : '确认并启用'}
+                {busy === 'confirm' ? t('adapter.enabling') : t('adapter.confirmEnable')}
               </Button>
             </div>
           </DialogContent>

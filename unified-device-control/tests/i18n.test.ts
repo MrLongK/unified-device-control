@@ -144,6 +144,40 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
       ['该能力为只读或未验证，禁止写入', 'message.device.notWritable'],
       ['该能力尚无验证证据，禁止写入', 'message.device.notVerifiedWrite'],
       ['设备在超时时间内未响应', 'message.device.timeout'],
+      // 资源中心 / 主程序更新 / 适配器 / 设置保存
+      ['离线', 'message.resource.offline'],
+      ['发现新版本', 'message.resource.newVersionFound'],
+      ['版本不兼容', 'message.resource.incompatible'],
+      ['检查失败', 'message.resource.checkFailed'],
+      ['没有可下载的更新', 'message.resource.nothingToDownload'],
+      ['已下载，可打开安装包', 'message.resource.downloaded'],
+      ['离线，下载失败', 'message.resource.offlineDownloadFailed'],
+      ['下载失败', 'message.resource.downloadFailed'],
+      ['安装包未下载', 'message.resource.installerNotDownloaded'],
+      ['已打开安装包', 'message.resource.installerOpened'],
+      ['无法打开安装包', 'message.resource.openFailed'],
+      ['已启用', 'message.adapter.enabled'],
+      ['已撤销', 'message.adapter.revoked'],
+      ['适配器不存在', 'message.adapter.notFound'],
+      ['已更新', 'message.adapter.updated'],
+      ['有可用更新', 'message.adapter.updatesAvailable'],
+      ['无法获取资源索引', 'message.adapter.indexUnavailable'],
+      ['更新条目已变化，请重新检查', 'message.adapter.entryChanged'],
+      ['更新需要新增权限，请确认', 'message.adapter.needsAddedPermissions'],
+      ['更新权限有变化，请确认', 'message.adapter.needsPermissionConfirm'],
+      ['适配器未授权，请先导入并确认', 'message.adapter.unauthorized'],
+      ['更新失败', 'message.adapter.updateFailed'],
+      ['导入失败', 'message.adapter.importFailed'],
+      ['启用失败', 'message.adapter.enableFailed'],
+      ['撤销失败', 'message.adapter.revokeFailed'],
+      ['预览已过期，请重新导入', 'message.adapter.previewExpired'],
+      ['适配器标识不一致', 'message.adapter.idMismatch'],
+      ['manifest 哈希不一致', 'message.adapter.hashMismatch'],
+      ['设置未保存：参数不合法', 'message.settings.invalid'],
+      ['设置未保存，请重试', 'message.settings.saveFailed'],
+      ['设置未保存', 'message.settings.unsaved'],
+      ['当前模式不可用', 'message.settings.autoStartUnavailable'],
+      ['开机启动设置失败', 'message.settings.autoStartFailed'],
     ]
     for (const [text, key] of known) {
       const hit = messageKeyFromText(text)
@@ -165,6 +199,7 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
       ['设备不存在: mock:nova-x1', 'message.device.notFound', 'Device not found: mock:nova-x1'],
       ['设备未连接: mock:nova-x1', 'message.device.notConnected', 'Device not connected: mock:nova-x1'],
       ['能力不存在: mouse.dpi', 'message.device.capabilityMissing', 'Capability not found: mouse.dpi'],
+      ['开机启动设置失败：登录项写入失败', 'message.settings.autoStartFailedWithReason', 'Failed to set launch at startup: 登录项写入失败'],
     ]
     for (const [text, key, enText] of cases) {
       const hit = messageKeyFromText(text)
@@ -188,6 +223,38 @@ describe('主进程中文消息 → 渲染层 message.* 映射（阶段 A 未改
     expect(translateMessage(createTranslator('en'), '')).toBe('')
     expect(messageKeyFromText('未知消息')).toBeNull()
     expect(messageKeyFromText('')).toBeNull()
+  })
+
+  it('适配器预览提示改为用户向文案（不再出现开发术语/实现细节）', () => {
+    const cases: [string, MessageKey, string, string][] = [
+      [
+        '写入仍受本地证据与已验证能力门禁约束：授权适配器不等于获得写入许可',
+        'message.adapter.warningWritePermission',
+        '写入仅对已验证的设备与能力开放',
+        'Writing is only available for verified devices and capabilities',
+      ],
+      [
+        '声明了可写能力但未请求 write 权限；写入不会开放',
+        'message.adapter.warningDeclaredWriteNoPermission',
+        '声明了可写能力但未请求写入权限；写入不会开放',
+        'Declares writable capabilities but does not request write permission; writing stays disabled',
+      ],
+      [
+        '未提供来源链接（sourceUrl 仅作展示，不会被访问）',
+        'message.adapter.warningNoSource',
+        '未提供来源链接',
+        'No source link provided',
+      ],
+    ]
+    for (const [original, key, zhText, enText] of cases) {
+      expect(messageKeyFromText(original)?.key, original).toBe(key)
+      expect(createTranslator('zh-Hans')(key), original).toBe(zhText)
+      expect(createTranslator('en')(key), original).toBe(enText)
+      expect(translateMessage(createTranslator('ja'), original)).not.toBe(original)
+      // 用户向短句：简体中文不再包含开发术语「门禁」/实现字段 sourceUrl
+      expect(zhText).not.toContain('门禁')
+      expect(zhText).not.toContain('sourceUrl')
+    }
   })
 
   it('app.preloadUnavailable 已改为用户可理解文案（不再出现开发者术语）', () => {

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import { TitleBar } from './app/titlebar'
 import { Sidebar } from './app/sidebar'
 import { isRouteId, type RouteId } from './app/routes'
@@ -68,18 +68,16 @@ export function App({ initialRoute, capture }: { initialRoute?: string | null; c
           onNavigate={navigate}
         />
         <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={route}
-              initial={capture ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: capture ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="min-h-full"
-            >
-              {page}
-            </motion.div>
-          </AnimatePresence>
+          {/* 不使用 AnimatePresence 的退出等待：窗口被遮挡/隐藏时 rAF 被节流会让新页面迟迟不渲染；仅保留入场动画。 */}
+          <motion.div
+            key={route}
+            initial={capture ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: capture ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="min-h-full"
+          >
+            {page}
+          </motion.div>
         </main>
       </div>
     </div>

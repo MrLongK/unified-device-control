@@ -6,6 +6,12 @@
 
 **平台波次二（P1/C2）完成**：系统托盘、关闭/最小化到托盘、开机自启动（默认关闭）、前台应用自动切换（关联应用→切配置 / 桌面默认 / 退出策略 / 手动覆盖 / 自身与桌面过滤）、设置页真实开关、配置中心自动切换区；真机与桌面验证（含 RS7 2000↔1000 真实写入、HKCU Run 开→关清理）见 [docs/PLATFORM-AUTOMATION.md](docs/PLATFORM-AUTOMATION.md)。
 
+**i18n 完成**：简体中文 / 繁體中文 / English / 日本語四语言（键源 zh-Hans，四语键集与占位符一致）；设置→外观→语言即时切换并持久化（preload 事件 zod-JIT 吞事件已修复）；官方名/型号/真实 HID 产品名/诊断技术值不翻译（见 [docs/I18N.md](docs/I18N.md)）。
+
+**资源中心 / 更新 / 适配器授权完成**：设置页「资源与更新」（自动检查、下载与安装前确认、主程序更新不静默安装）与「适配器」（声明式 manifest 导入→预览→确认启用→撤销；授权不等于写入许可，写入仍由本地证据与已验证能力门禁约束；见 [docs/RESOURCES-UPDATES.md](docs/RESOURCES-UPDATES.md)、[docs/ADAPTERS.md](docs/ADAPTERS.md)）。
+
+**Windows 打包**：electron-builder 26.18.0 + NSIS x64（未签名）；打包记录、安装/卸载与保留用户数据验证见 [docs/BUILD-RELEASE.md](docs/BUILD-RELEASE.md)。
+
 ## 页面
 
 设备（KM Hub 自绘主界面：鼠标 / 键盘卡片、分组/排序/搜索定位与设备详情）· 配置中心（每设备配置档案与备份）· 设备库（全部真实 HID，含未识别/未登记只读展示）· 原厂 Hub（独立窗口入口页）· 功能演示（鼠标控制 / 磁轴键盘，展开侧栏后可见）· 设置（开机启动 / 最小化到托盘 / 关闭窗口时最小化到托盘 / 自动切换真实开关）· 诊断。配置中心新增「自动切换」区：总开关与「离开应用时」策略（回到桌面默认 / 保持当前 / 恢复进入前）+ 每设备桌面默认与关联应用（选择程序/手填）。
@@ -19,16 +25,21 @@ electron/main/        主进程：IPC、只读诊断、窗口控制、截图模�
   platform/           应用设置存储、前台检测与分类、托盘封装、开机自启动封装
   automation/         自动切换配置校验、纯状态机、轮询控制器、接线运行时（索引/冷却/启停）
   profile/            配置档案存储与服务（含 activateForAutomation）
-electron/preload/     最小 typed API（window.deviceAPI）
-electron/shared/      Zod 契约与 IPC 信道
+  resources/          资源索引 schema、校验、本地缓存、资源客户端（在线/离线回退/回滚）
+  updates/            主程序更新检查/确认下载/确认打开（不静默安装）
+  adapter-registry/   声明式适配器 manifest 校验与授权状态机（内置 driver 白名单）
+  catalog/            设备目录（分组/自定义名/排序/折叠/搜索偏好）
+electron/preload/     最小 typed API（window.deviceAPI）；事件解析 helper（CSP 下 zod jitless）
+electron/shared/      Zod 契约与 IPC 信道；event-parse（事件安全解析）
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              设备 + 设备详情 + 设备库 + 原厂 Hub + 功能演示页 + 设置 + 诊断 + 键盘布局
+  pages/              设备 + 设备详情 + 设备库 + 原厂 Hub + 功能演示页 + 配置中心 + 设置 + 诊断 + 键盘布局
+  i18n/               四语言字典（zh-Hans 键源）、I18nProvider/useI18n、消息映射（translateMessage）
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider
   lib/                Hub 兼容性视图模型、设备连接状态展示映射
   state/              DeviceStore（演示数据）+ HubStore（Hub 状态、键鼠展示、设备目录/自定义名/分组、设备切换）+ settings-store（应用设置读取/订阅/保存）
-  components/app/     页面壳、卡片、参数行、automation-panel（配置中心自动切换区）
+  components/app/     页面壳、卡片、参数行、automation-panel（配置中心自动切换区）、resource-panel（资源与更新）、adapter-panel（适配器）
   data/               演示数据（档案 / 键盘布局）
   styles/             语义 token + 全局样式
 docs/                 STATUS / STATUS-REPORT / COMPATIBILITY / S6-R1-PLAN / C1-PROFILES / DEVICE-MANAGEMENT / FIXES-2026-12-19 / ROUTE-A / S7-* / HOME-DEVICE-CARDS / ATK-UI-OWN-MAIN / ATK-UI-REFACTOR（历史） / S0 计划 / 设计系统 / Mock UI / 硬件日志 / 截图
@@ -52,6 +63,10 @@ pnpm ui:routes-smoke      # 全页面回归：逐页加载并检查标题，收�
 pnpm profile:smoke        # C1：配置档案自动保存+自动写入+回读（真实设备，写入 2000→恢复 1000）
 pnpm catalog:ui-smoke     # D1：分组/自定义名/搜索/折叠/删除/设置/设备库界面回归（临时 userData；可加 --data-dir=<dir>）
 pnpm catalog:persist-check -- --data-dir=<dir>  # D1：重启后只读复核（配合上一命令的同一目录）
+pnpm resources:check       # 资源中心真实联调（只读：拉取远端 index 并校验；不下载/不打开）
+pnpm resources:ui-smoke    # 适配器界面回归（预览→确认→撤销→重启用，临时 userData）
+pnpm resources:smoke-verify -- --data-dir=<dir>  # 重启后确认已授权适配器持久化
+dist:dir / dist:nsis / dist:portable  # electron-builder 打包（见 docs/BUILD-RELEASE.md）
 # 测试用独立数据目录（不污染真实 %APPDATA%/KM Hub）：pnpm exec electron . --data-dir="<绝对路径>"
 electron . --s6-keyboard-verify=2000 --confirm-write  # S6-R1：受控回报率写入验证（写→回读→重开→恢复）
 
@@ -114,3 +129,6 @@ E:/Pro/Git/cmd/git.exe -C "E:/Data/DSH-Work/Workspace-KM Hub" push
 | D1 设备管理 | 完成（自定义名、分组/图标/颜色/顺序/折叠、移动与拖拽、全局搜索定位、搜索开关；见 `docs/DEVICE-MANAGEMENT.md`） |
 | 平台模块（exec-platform 波次一） | 已交付独立模块与单测（app-settings-store / foreground / automation-config / profile-automation / automation-controller / autostart） |
 | 平台波次二（P1/C2） | **完成**（托盘/关闭与最小化到托盘/开机自启动/前台自动切换/设置页真实开关/配置中心自动切换区；真机 RS7 2000↔1000 自动切换、自身跳过、退出策略、手动覆盖、关闭停轮询、重启持久化、--hidden、HKCU Run 开→关清理；见 `docs/PLATFORM-AUTOMATION.md`） |
+| i18n（四语言） | **完成**（四语字典约 6xx 键、语言选择器即时切换并持久化、四语言全页实测无溢出；官方名/连接方式/真实产品名/诊断技术值不翻译；见 `docs/I18N.md`） |
+| 资源中心 / 更新 / 适配器授权 | **完成**（设置页两张卡片；示例适配器导入→预览→确认→撤销→重启持久化真实验证；真实 raw index 拉取校验；主程序更新不静默安装；见 `docs/RESOURCES-UPDATES.md`、`docs/ADAPTERS.md`） |
+| 打包（Windows） | **通过**（electron-builder 26.18.0 NSIS x64 + portable；--dir/安装/卸载/只读探针/保留 `%APPDATA%/KM Hub` 已验；未签名；见 `docs/BUILD-RELEASE.md`） |

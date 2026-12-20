@@ -38,7 +38,7 @@ electron/preload/     最小 typed API（window.deviceAPI）；事件解析 help
 electron/shared/      Zod 契约与 IPC 信道；event-parse（事件安全解析）
 src/renderer/src/
   app/                壳层（标题栏 44px、侧栏 232px、路由）
-  pages/              设备 + 设备详情（概览与功能入口）+ 独立功能页（键盘改键/磁轴设置/回报率/灯光/设备信息）+ 设备库 + 原厂 Hub + 功能演示页（仅演示模式）+ 配置中心 + 设置 + 诊断
+  pages/              设备 + 设备详情（设备展示+设备概况+功能入口；完整参数在二级设备信息页）+ 独立功能页（键盘改键/磁轴设置/回报率/灯光/设备信息）+ 设备库 + 原厂 Hub + 功能演示页（仅演示模式）+ 配置中心 + 设置 + 诊断
   i18n/               四语言字典（zh-Hans 键源）、I18nProvider/useI18n、消息映射（translateMessage）
   components/ui/      深度定制 UI 原语（Button/Card/Badge/Slider/Switch/Select/Tabs/Dialog/Tooltip/Input）
   design-system/      主题 Provider

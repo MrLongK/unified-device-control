@@ -218,6 +218,7 @@ function readArg(name: string): string | undefined {
 }
 
 const CAPTURE_SIZES = [
+  { width: 960, height: 640 },
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
@@ -766,6 +767,55 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
     const entriesOk = expectEntries.every((label) => detailEntries.some((entry) => entry.includes(label)))
     const overviewEntries = [...detailEntries]
 
+    // 信息架构：详情页只保留「设备展示+设备概况」与「设备功能」两张卡（不再有右下独立设备信息卡）
+    const readDetailLayout = () =>
+      exec<{ h3: string[]; overviewText: string; moreParams: boolean }>(`(() => {
+        const overview = document.querySelector('[data-testid="detail-overview"]')
+        const more = document.querySelector('[data-testid="detail-more-params"]')
+        return {
+          h3: Array.from(document.querySelectorAll('h3')).map((el) => (el.textContent || '').trim()),
+          overviewText: overview ? (overview.textContent || '').replace(/\\s+/g, ' ').trim() : '',
+          moreParams: !!more,
+        }
+      })()`)
+    const layout = await readDetailLayout()
+    const layoutOk =
+      layout.h3.length === 2 &&
+      layout.h3.includes('设备功能') &&
+      !layout.h3.includes('设备信息') &&
+      layout.moreParams &&
+      ['设备概况', '品牌', '设备类型', '连接方式', '分组'].every((label) => layout.overviewText.includes(label))
+
+    // 「更多设备参数」→ 设备信息二级页（完整设备识别 + 连接信息）
+    const moreParamsClicked = await exec<boolean>(
+      `(() => { const button = document.querySelector('[data-testid="detail-more-params"]'); if (!button) return false; button.click(); return true; })()`,
+    )
+    const readInfoPage = () =>
+      exec<{ title: string; sections: string[]; text: string }>(`(() => {
+        const h1 = document.querySelector('h1')
+        return {
+          title: h1 ? (h1.textContent || '').trim() : '',
+          sections: Array.from(document.querySelectorAll('h3')).map((el) => (el.textContent || '').trim()),
+          text: (document.body.innerText || '').slice(0, 1400),
+        }
+      })()`)
+    let infoState = await readInfoPage()
+    await waitFor(async () => {
+      infoState = await readInfoPage()
+      return infoState.sections.includes('设备识别') && infoState.sections.includes('连接信息')
+    })
+    const infoOk =
+      moreParamsClicked &&
+      infoState.sections.includes('设备识别') &&
+      infoState.sections.includes('连接信息') &&
+      ['型号 ID', '品牌', '连接方式', '原厂 Hub', '上次发现'].every((label) => infoState.text.includes(label)) &&
+      !infoState.sections.includes('设备功能')
+    const backFromInfo = await clickButton('返回')
+    await waitFor(async () => {
+      detailEntries = await readEntries()
+      return expectEntries.every((label) => detailEntries.some((entry) => entry.includes(label)))
+    })
+
     // 点击「回报率」入口 → 独立回报率页（保持同一设备上下文）
     const rateEntryClicked = await exec<boolean>(
       `(() => {
@@ -861,9 +911,17 @@ async function runKeyboardUiSmokeMode(): Promise<void> {
       lightState.lightingText.includes('亮度（原始值）') &&
       lightState.lightingText.includes('只读')
 
-    const ok = connected && opened && entriesOk && rateOk && lightingOk
+    const ok = connected && opened && entriesOk && layoutOk && infoOk && backFromInfo && rateOk && lightingOk
     process.stdout.write(
-      `KEYBOARD_UI_SMOKE=${JSON.stringify({ ok, connected, detailEntries: overviewEntries, rateState, lightState }, null, 2)}\n`,
+      `KEYBOARD_UI_SMOKE=${JSON.stringify({
+        ok,
+        flags: { connected, opened, entriesOk, layoutOk, infoOk, backFromInfo, rateOk, lightingOk },
+        detailEntries: overviewEntries,
+        layout: { h3: layout.h3, overviewText: layout.overviewText, moreParams: layout.moreParams },
+        infoPage: { title: infoState.title, sections: infoState.sections, text: infoState.text },
+        rateState,
+        lightState,
+      }, null, 2)}\n`,
     )
     if (!ok) process.exitCode = 1
   } catch (error) {
